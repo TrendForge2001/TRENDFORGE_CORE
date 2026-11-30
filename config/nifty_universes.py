@@ -7,6 +7,7 @@ ADDITIONAL_NIFTY_UNIVERSES = (
     ("NIFTY MIDCAP 150", "ind_niftymidcap150list.csv", 150, 150, 165),
     ("NIFTY MIDCAP SELECT", "ind_niftymidcapselect_list.csv", 25, 25, 30),
     ("NIFTY SMALLCAP 250", "ind_niftysmallcap250list.csv", 250, 250, 270),
+    ("NIFTY TOTAL MARKET", "ind_niftytotalmarket_list.csv", 750, 750, 775),
     ("NIFTY MICROCAP 250", "ind_niftymicrocap250_list.csv", 250, 250, 270),
     ("NIFTY BANK", "ind_niftybanklist.csv", 12, 10, 30),
     ("NIFTY FINANCIAL SERVICES", "ind_niftyfinancelist.csv", 20, 15, 30),

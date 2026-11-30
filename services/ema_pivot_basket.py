@@ -7,6 +7,7 @@ import numpy as np
 
 from indicators.ema_pivot import wilder_rsi14
 from indicators.yearly_fibonacci import annual_levels
+from providers.nse_broad_market_constituents import INDEX_CONFIGS
 from scanner.vwma_yearly import entry_plan, stop_conditions
 from services.streak_scans import FIELDS, IST, _bars, _expected_bar
 
@@ -15,17 +16,26 @@ BATCH_SIZE = 5
 
 
 def snapshot(catalog):
-    members = catalog.load(UNIVERSE)
-    names = {
-        row["symbol"]: row.get("name") or row["symbol"] for row in members["members"]
-    }
+    try:
+        membership = catalog.load(UNIVERSE)
+    except (RuntimeError, ValueError):
+        # NSE defines Total Market as these two disjoint indices.
+        parts = [catalog.load(name) for name in ("NIFTY 500", "NIFTY MICROCAP 250")]
+        membership = {
+            "members": [row for part in parts for row in part["members"]],
+            "stale": any(part.get("stale") for part in parts),
+        }
+    rows = membership["members"]
+    names = {row["symbol"]: row.get("name") or row["symbol"] for row in rows}
+    config = INDEX_CONFIGS[UNIVERSE]
     symbols = sorted(names)
-    if len(symbols) != 750:
+    count = len(symbols)
+    if count != len(rows) or not config.minimum_count <= count <= config.maximum_count:
         raise ValueError(
-            "The complete 750-stock Nifty Total Market list is unavailable"
+            "Nifty Total Market constituent coverage is incomplete or invalid"
         )
     revision = hashlib.sha256(",".join(symbols).encode()).hexdigest()
-    return names, revision, bool(members.get("stale"))
+    return names, revision, bool(membership.get("stale"))
 
 
 def evaluate(bars):
