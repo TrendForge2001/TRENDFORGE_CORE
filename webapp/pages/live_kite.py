@@ -6,7 +6,8 @@ import pandas as pd
 import streamlit as st
 
 from webapp.api_client import ApiError
-from webapp.kite_window_access import require_kite_window
+from webapp.kite_window_access import TOKEN, require_kite_window
+from webapp.manual_kite_orders import render_manual_order
 from webapp.market_colours import market_frame
 from webapp.runtime import admin_key_configured, api_client
 from webapp.trade_table import broker_frame
@@ -16,7 +17,7 @@ from webapp.workspace_layout import workspace_panels
 
 page_header(
     "Kite Connection",
-    "Session health, holdings and broker records. Live order entry remains locked.",
+    "Session health, holdings, broker records and manual live orders.",
     kicker="05 / Live Kite",
 )
 require_kite_window()
@@ -125,9 +126,11 @@ with controls:
                     timeout=60,
                 )
                 st.json(preview)
-                st.info("Read-only preview generated. Real orders remain disabled.")
+                st.info("Read-only preview generated.")
             except ApiError as exc:
                 render_api_error(exc, title="Order preview unavailable")
+
+    render_manual_order(client, st.session_state[TOKEN])
 
     try:
         data = client.get_json("/workspace/kite-session", timeout=60)

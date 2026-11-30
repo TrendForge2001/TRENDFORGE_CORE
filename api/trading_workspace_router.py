@@ -51,6 +51,12 @@ def attach_trading_workspace_routes(
         provider_factory_getter=provider_factory_getter,
     )
 
+    from api.manual_kite_router import manual_kite_router
+
+    app.include_router(
+        manual_kite_router(lambda: workspace.provider_factory()._default_kite())
+    )
+
     def auto_scanner():
         return getattr(app.state, "technical_auto_scanner", None)
 
