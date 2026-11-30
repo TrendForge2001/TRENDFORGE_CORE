@@ -30,6 +30,7 @@ class OrderDraft(BaseModel):
     model_config = ConfigDict(extra="forbid")
     symbol: str = Field(pattern=r"^[A-Z0-9][A-Z0-9_&.-]{0,29}$")
     side: Literal["BUY", "SELL"]
+    variety: Literal["regular", "amo"] = "regular"
     quantity: StrictInt = Field(gt=0, le=1000000)
     limit_price: Decimal = Field(gt=0, le=100000000, decimal_places=4)
 
@@ -96,6 +97,26 @@ def prepare(draft, provider, *, database, now, factory=_client):
     return _public(record)
 
 
+def _require_order_window(variety, now):
+    current = now.astimezone(TZ)
+    clock_time = current.time()
+    if variety == "amo":
+        if (
+            clock_time >= time(16)
+            or clock_time < time(1)
+            or (time(5, 30) <= clock_time < time(8, 58))
+        ):
+            return
+        raise ValueError(
+            "NSE equity AMO is available from 16:00 to 08:58 IST, "
+            "with maintenance from 01:00 to 05:30 IST"
+        )
+    if not is_market_day(current) or not time(9, 15) <= clock_time < time(15, 30):
+        raise ValueError(
+            "Regular NSE market session is closed. Select After Market (AMO)."
+        )
+
+
 def submit(intent_id, *, database, clock=lambda: datetime.now(TZ), factory=_client):
     key = PREFIX + intent_id
     with closing(_connect(database)) as connection, connection:
@@ -111,8 +132,8 @@ def submit(intent_id, *, database, clock=lambda: datetime.now(TZ), factory=_clie
         now = clock().astimezone(TZ)
         if now >= datetime.fromisoformat(record["expires_at"]):
             raise ValueError("Order review expired")
-        if not is_market_day(now) or not time(9, 15) <= now.time() < time(15, 30):
-            raise ValueError("Regular NSE market session is closed")
+        variety = record.get("variety", "regular")
+        _require_order_window(variety, now)
         record["status"] = "submitting"
         connection.execute(
             "UPDATE settings SET value=? WHERE key=?", (json.dumps(record), key)
@@ -123,12 +144,9 @@ def submit(intent_id, *, database, clock=lambda: datetime.now(TZ), factory=_clie
     def permit_once():
         nonlocal used
         now = clock().astimezone(TZ)
-        if (
-            used
-            or now >= datetime.fromisoformat(record["expires_at"])
-            or not time(9, 15) <= now.time() < time(15, 30)
-        ):
+        if used or now >= datetime.fromisoformat(record["expires_at"]):
             raise ValueError("Order confirmation expired")
+        _require_order_window(variety, now)
         used = True
 
     try:
@@ -137,7 +155,7 @@ def submit(intent_id, *, database, clock=lambda: datetime.now(TZ), factory=_clie
             record["status"] = "account_changed"
         else:
             broker_id = client.place_order(
-                variety="regular",
+                variety=variety,
                 exchange="NSE",
                 tradingsymbol=record["symbol"],
                 transaction_type=record["side"],

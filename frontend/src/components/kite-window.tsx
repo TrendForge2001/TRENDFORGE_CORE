@@ -5,7 +5,7 @@ import { useWorkspace } from "./workspace-state";
 
 type Row = Record<string, unknown>;
 type Account = { authenticated: boolean; status: string; diagnostic?: {message?: string}; holdings?: Row[]; positions?: {net: Row[]; day: Row[]}; orders?: Row[]; margins?: Row };
-type Review = { intent_id: string; side: string; symbol: string; quantity: number; limit_price: string; max_order_value: string; expires_at: string };
+type Review = { intent_id: string; side: string; variety: "regular" | "amo"; symbol: string; quantity: number; limit_price: string; max_order_value: string; expires_at: string };
 type Receipt = { status: string; broker_order_id?: string; reason?: string; tag?: string };
 
 export default function KiteWindow() {
@@ -61,7 +61,7 @@ export default function KiteWindow() {
     void action(async () => setDraft(await read<Review>("workspace/kite/manual/review", {
       method: "POST", headers: headers(), body: JSON.stringify({ unlock, order: {
         symbol: String(form.get("symbol")).trim().toUpperCase(), side: form.get("side"),
-        quantity: Number(form.get("quantity")), limit_price: form.get("limit_price"),
+        quantity: Number(form.get("quantity")), limit_price: form.get("limit_price"), variety: form.get("variety"),
       } }),
     })));
   }
@@ -124,16 +124,20 @@ export default function KiteWindow() {
         {details != null && <pre>{JSON.stringify(details, null, 2)}</pre>}
       </section>
       <section className="panel streak-catalog">
-        <h2>Manual live order</h2><p>Regular-session NSE delivery limit orders.</p>
+        <h2>Manual live order</h2><p>NSE delivery limit orders. AMO runs 16:00–08:58 IST, with maintenance from 01:00–05:30 IST.</p>
         <form className="tf-native-form" onSubmit={reviewOrder}>
           <label>NSE symbol <input name="symbol" required maxLength={30} /></label>
+          <label>Order session <select name="variety">
+            <option value="regular">Regular session</option>
+            <option value="amo">After Market (AMO)</option>
+          </select></label>
           <label>Side <select name="side"><option>BUY</option><option>SELL</option></select></label>
           <label>Order quantity <input name="quantity" type="number" min={1} max={1000000} defaultValue={1} required /></label>
           <label>Limit price (₹) <input name="limit_price" type="number" min=".0001" step="any" required /></label>
           <div><button className="button" disabled={busy}>Review live order</button></div>
         </form>
         {draft && <div className="tf-native-form">
-          <strong>{draft.side} {draft.quantity} {draft.symbol} at ₹{draft.limit_price} · ₹{draft.max_order_value} order value</strong>
+          <strong>{draft.variety === "amo" ? "AMO" : "Regular"} · {draft.side} {draft.quantity} {draft.symbol} at ₹{draft.limit_price} · ₹{draft.max_order_value} order value</strong>
           <label><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} /> I confirm this live order</label>
           <div><button className="button primary" disabled={busy || !confirmed} onClick={submitOrder}>Submit live order</button></div>
         </div>}
