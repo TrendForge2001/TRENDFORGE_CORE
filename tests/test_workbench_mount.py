@@ -53,6 +53,10 @@ def test_workbench_uses_owner_session_and_preserves_classic_tools(
     def paper_control(payload: dict):
         return payload
 
+    @core.get("/workspace/kite-session", dependencies=[Depends(require_admin_api_key)])
+    def kite_session():
+        return {"authenticated": True}
+
     @classic.get("/")
     def legacy_tools():
         return PlainTextResponse("Stock reports and paper tools")
@@ -80,7 +84,27 @@ def test_workbench_uses_owner_session_and_preserves_classic_tools(
             assert "<h1>scanner</h1>" in landing.text
             assert landing.headers["cache-control"] == "private, no-store"
             assert client.get(ROOT + "/_next/static/fixture.js").status_code == 200
-            assert client.get("/app/classic/").text == "Stock reports and paper tools"
+            for old, destination in (
+                ("/app/classic/", "scanner"),
+                ("/app/classic/live_kite", "kite"),
+                ("/app/live_kite/", "kite"),
+                ("/app/classic/paper_session", "paper"),
+                ("/app/classic/institutional_scanner", "institutional"),
+                ("/app/classic/fundamental_scan", "fundamentals"),
+            ):
+                response = client.get(old, follow_redirects=False)
+                assert response.status_code == 307
+                assert response.headers["location"] == f"{ROOT}/{destination}/"
+
+            monkeypatch.setenv("TRENDFORGE_KITE_WINDOW_PASSWORD", "fixture-kite-pass")
+            from core.report_access import kite_token
+
+            kite_path = API_ROOT + "/workspace/kite-session"
+            assert client.get(kite_path).status_code == 401
+            assert client.get(
+                kite_path,
+                headers={"X-TrendForge-Kite-Unlock": kite_token("fixture-kite-pass")},
+            ).json() == {"authenticated": True}
             assert client.get(ROOT + "/stocks/").status_code == 200
             assert client.get(
                 API_ROOT + "/reports/stocks/M%26M?horizon=long_term"

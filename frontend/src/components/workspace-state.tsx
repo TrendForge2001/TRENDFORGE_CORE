@@ -43,14 +43,14 @@ const CORE = "/app/workbench/api/core";
 const PAGE = 50;
 
 async function fetchCore(path: string, options?: RequestInit) {
+  const headers = new Headers(options?.headers);
+  headers.set("X-TrendForge-Workbench", "1");
+  if (!(options?.body instanceof FormData)) headers.set("Content-Type", "application/json");
   const response = await fetch(`${CORE}/${path}`, {
     ...options,
     cache: "no-store",
     redirect: "manual",
-    headers: {
-      "X-TrendForge-Workbench": "1",
-      "Content-Type": "application/json",
-    },
+    headers,
   });
   if (response.type === "opaqueredirect") {
     window.location.assign(

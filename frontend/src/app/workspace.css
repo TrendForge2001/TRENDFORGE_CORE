@@ -406,3 +406,7 @@ select option {background:var(--surface);color:var(--text)}
 .paper-tabs {display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
 .paper-tabs button[aria-pressed="true"] {border-color:var(--green)}
 .paper-tabs + .panel th small {display:block;font-weight:400}
+.tf-native-form {display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));margin:12px 0}
+.tf-native-form label {display:grid;gap:5px;min-width:0}
+.tf-native-form label:has(input[type="checkbox"]) {display:flex;align-items:center}
+.tf-native-form input:not([type="checkbox"]),.tf-native-form textarea,.tf-native-form select {width:100%;min-width:0}

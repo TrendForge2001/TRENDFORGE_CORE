@@ -3,11 +3,17 @@
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictBool
 
 from api.admin_auth import require_admin_api_key
-from core.report_access import kite_unlocked
+from core.report_access import kite_token, kite_unlocked
 from services import manual_kite_orders as orders
+
+
+class UnlockWindow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    password: SecretStr
 
 
 class PrepareOrder(BaseModel):
@@ -35,6 +41,14 @@ def manual_kite_router(provider_getter):
             raise HTTPException(
                 503, "Manual live placement requires verified Render storage"
             )
+
+    @router.post("/unlock")
+    def unlock(payload: UnlockWindow):
+        try:
+            token = kite_token(payload.password.get_secret_value())
+        except ValueError:
+            raise HTTPException(401, "Unable to unlock the Kite window") from None
+        return JSONResponse({"unlock": token}, headers={"Cache-Control": "no-store"})
 
     @router.post("/review")
     def review(payload: PrepareOrder):
