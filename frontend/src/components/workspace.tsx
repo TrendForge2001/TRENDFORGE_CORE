@@ -38,6 +38,7 @@ import { running, useWorkspace, type Launch } from "./workspace-state";
 import { Overlay } from "./ui/overlay";
 import Scanner from "./scanner";
 import StreakScanners from "./streak-scanners";
+import StrategyBasket from "./strategy-basket";
 import PaperTools from "./paper-tools";
 import KiteWindow from "./kite-window";
 import InstitutionalData from "./institutional-data";
@@ -48,6 +49,7 @@ import { Health, Runs, Strategies } from "./registry";
 const links = [
   { route: "scanner", label: "Scanner Workbench", icon: Crosshair },
   { route: "streak-scanners", label: "Streak Scanners", icon: ListChecks },
+  { route: "strategy-basket", label: "Strategy Basket", icon: ListChecks },
   { route: "stocks", label: "Stock Reports", icon: FileChartColumn },
   { route: "backtests", label: "Backtest Lab", icon: FlaskConical },
   { route: "paper", label: "Paper Trading", icon: PanelsTopLeft },
@@ -611,6 +613,8 @@ export default function Workspace({ view }: { view: View }) {
             <Scanner />
           ) : view === "streak-scanners" ? (
             <StreakScanners />
+          ) : view === "strategy-basket" ? (
+            <StrategyBasket />
           ) : view === "stocks" || view === "fundamentals" ? (
             <Suspense fallback={<p role="status">Loading stock reports…</p>}>
               <StockReports fundamentals={view === "fundamentals"} />

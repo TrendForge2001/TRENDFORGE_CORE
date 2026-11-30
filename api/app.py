@@ -5426,7 +5426,10 @@ def create_app(
         quote_getter=lambda: current_application().providers._default_kite(),
     ))
     from api.workbench_router import workbench_router
-    app.include_router(workbench_router(current_technical_trading_service))
+    app.include_router(workbench_router(
+        current_technical_trading_service,
+        quote_getter=lambda: current_application().providers._default_kite(),
+    ))
 
     if production_runtime_enabled() or os.getenv("TRENDFORGE_API_AUTH_REQUIRED", "true").lower() != "false":
         secure_application(app)

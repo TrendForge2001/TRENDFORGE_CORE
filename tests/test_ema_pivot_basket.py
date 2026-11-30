@@ -1,0 +1,105 @@
+import pandas as pd
+
+from providers import kite_scan_pacing
+from services import ema_pivot_basket
+
+
+def test_filters_then_pivot_and_reward_room(monkeypatch):
+    bars = pd.DataFrame(
+        {"open": 100.0, "high": 101.0, "low": 99.8, "close": 100.0, "volume": 100},
+        index=pd.date_range("2026-08-01", periods=100, freq="D"),
+    )
+    assert ema_pivot_basket.evaluate(bars)["status"] == "ema_filtered"
+    bars.iloc[-1, bars.columns.get_loc("close")] = 100.5
+    assert ema_pivot_basket.evaluate(bars)["status"] == "momentum_filtered"
+    bars.iloc[-1, bars.columns.get_loc("volume")] = 200
+    assert ema_pivot_basket.evaluate(bars)["status"] == "unavailable"
+
+    pivot = {
+        "P": 100.3,
+        "R1": 103.0,
+        "R2": 105.0,
+        "R3": 108.0,
+        "S1": 99.9,
+        "S2": 98.0,
+        "S3": 97.0,
+    }
+    monkeypatch.setattr(ema_pivot_basket, "annual_levels", lambda _: {2026: pivot})
+    result = ema_pivot_basket.evaluate(bars)
+    assert result["status"] == "candidate"
+    assert result["entry"] == 100.5 and result["exit"] == 103.0
+    assert result["stop_reference"] == 99.9
+
+    pivot["R1"] = 101.0
+    assert "less than 2R" in ema_pivot_basket.evaluate(bars)["reason"]
+
+
+def test_pacing_applies_only_to_basket_calls_and_across_batches(monkeypatch):
+    class Clock:
+        now = 100.0
+
+        def sleep(self, seconds):
+            self.now += seconds
+
+    clock = Clock()
+    monkeypatch.setattr(kite_scan_pacing, "_next_start", 0.0)
+    monkeypatch.setattr(kite_scan_pacing, "monotonic", lambda: clock.now)
+    monkeypatch.setattr(kite_scan_pacing, "sleep", clock.sleep)
+    with kite_scan_pacing.paced_kite_scan():
+        kite_scan_pacing.before_kite_request()
+        assert clock.now == 100
+    kite_scan_pacing.before_kite_request()
+    assert clock.now == 100
+    with kite_scan_pacing.paced_kite_scan():
+        kite_scan_pacing.before_kite_request()
+        assert clock.now == 103.25
+
+
+def test_scope_and_batch_use_named_membership_and_owner_gate(monkeypatch):
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from starlette.routing import Mount
+
+    from api import workbench_router
+    from core.owner_access import COOKIE, OwnerAccessMiddleware, issue_token
+    from core.workbench_web import API_ROOT, OwnerWorkbenchAPI
+
+    members = [{"symbol": f"TEST{i:03}", "name": f"Test stock {i}"} for i in range(750)]
+    monkeypatch.setattr(
+        workbench_router,
+        "_stock_list_catalog",
+        lambda: SimpleNamespace(load=lambda name: {"members": members}),
+    )
+    monkeypatch.setattr(
+        ema_pivot_basket,
+        "scan_batch",
+        lambda symbols, *_args, **_options: [
+            {"symbol": symbol, "status": "ema_filtered"} for symbol in symbols
+        ],
+    )
+    monkeypatch.setenv("TRENDFORGE_WEBAPP_ACCESS_KEY", "fixture-owner")
+    monkeypatch.setenv("TRENDFORGE_ADMIN_API_KEY", "a" * 40)
+    core = FastAPI()
+    core.include_router(workbench_router.workbench_router(lambda: None))
+    app = FastAPI(routes=[Mount(API_ROOT, OwnerWorkbenchAPI(core))])
+    app.add_middleware(OwnerAccessMiddleware)
+    client = TestClient(app)
+    path = API_ROOT + "/workbench/ema-pivot-basket"
+    assert client.get(path, follow_redirects=False).status_code == 303
+    client.cookies.set(COOKIE, issue_token("session"))
+    scope = client.get(path).json()
+    assert scope["count"] == 750
+    params = {**{key: scope[key] for key in ("revision", "candle_at")}, "offset": 745}
+    headers = {"X-TrendForge-Workbench": "1"}
+    assert client.post(path, params=params, json={}).status_code == 403
+    result = client.post(path, params=params, headers=headers, json={})
+    assert result.status_code == 200
+    assert result.json()["rows"][-1]["name"] == "Test stock 749"
+    assert (
+        client.post(
+            path, params={**params, "revision": "0" * 64}, headers=headers, json={}
+        ).status_code
+        == 409
+    )
