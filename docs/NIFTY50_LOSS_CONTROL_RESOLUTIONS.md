@@ -6,12 +6,18 @@ totals, Sharpe ratios, proposed fivefold scaling and claimed fee savings are
 unverified. The narrative refers to strategy-v16; this checkout's registry is
 strategy-v12. Do not treat the two as identical implementations.
 
-## Committed backtest experiment
+## Default independent research backtests
 
 The current approved engine confirms that the three long swing strategies size
 from conditional stop references without placing resting price stops. The new
-explicit profile `nifty50-swing-loss-controls-v1` changes only independent
-historical runs selected by the caller:
+profile `nifty50-swing-loss-controls-v1` now applies automatically to independent
+historical runs for the three affected swing strategies. Both single-stock and
+shared-portfolio adapters enable it. An explicit `loss_control_profile=None`
+on the Python engine API reproduces the old baseline. Paper-admission-policy
+runs select their existing policy instead; the profile is recorded in metrics
+and portfolio report parameters.
+
+Explicit usage is also supported:
 
 ```python
 from backtest.approved_strategy_engine import ApprovedStrategyBacktestEngine
@@ -39,7 +45,7 @@ result = ApprovedStrategyBacktestEngine().run(
 - Preserves conservative stop-before-target intrabar priority, explicit
   rejection reasons, the daily equity curve and profile provenance in metrics.
 - Rejects combination with paper admission policies or positional strategies.
-  Baseline calls, paper plans and production selections retain approved rules.
+  Explicit baseline calls and paper plans retain approved rules.
 
 ## Resolutions by strategy
 

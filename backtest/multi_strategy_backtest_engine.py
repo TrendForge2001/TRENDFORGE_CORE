@@ -117,6 +117,7 @@ class MultiStrategyBacktestEngine:
         signal_context=None,
         execution_sessions=None,
         evaluation_start=None,
+        loss_control_profile="auto",
     ) -> TechnicalRealisticResult:
         mode_key = str(mode or "").strip().lower()
         interval_key = str(interval or "").strip().lower()
@@ -137,6 +138,7 @@ class MultiStrategyBacktestEngine:
                 admission_policy=admission_policy, signal_context=signal_context,
                 execution_sessions=execution_sessions,
                 evaluation_start=evaluation_start,
+                loss_control_profile=loss_control_profile,
             )
             metrics = result["metrics"]
             metrics.update(sharpe_ratio=None, buy_hold_return_pct=(float(frame.iloc[-1]["close"])/float(frame.iloc[0]["close"])-1)*100,

@@ -69,7 +69,7 @@ def test_engine_executes_protected_intrabar_and_gap_stops(gap):
         bars.append(following)
     result = ApprovedStrategyBacktestEngine().run(
         {"ABC": pd.DataFrame(bars)}, strategy_id=key, mode=context.mode,
-        interval=context.interval, loss_control_profile=PROFILE,
+        interval=context.interval,
     )
     trade = result["trades"][0]
     assert trade["exit_reason"] == "STOPLOSS"
@@ -79,3 +79,36 @@ def test_engine_executes_protected_intrabar_and_gap_stops(gap):
     if gap:
         assert trade["exit_price"] == pytest.approx(99.95)
     assert result["metrics"]["net_profit"] == pytest.approx(sum(t["net_pnl"] for t in result["trades"]))
+
+
+def test_single_and_shared_adapters_enable_controls_by_default():
+    import pandas as pd
+    from backtest.multi_strategy_backtest_engine import MultiStrategyBacktestEngine
+    from backtest.portfolio_engine import SharedPortfolioEngine
+    from tests.test_approved_horizon_strategies import pair
+
+    key, context, previous, signal = pair(3)
+    entered = signal.copy()
+    entered.name += pd.Timedelta(days=1)
+    entered["open"], entered["high"], entered["low"] = 112., 113., 90.
+    frame = pd.DataFrame([previous, signal, entered])
+    shared = SharedPortfolioEngine().run(
+        {"ABC": frame}, strategy_id=key, mode=context.mode, interval=context.interval,
+    )
+    single = MultiStrategyBacktestEngine().run(
+        frame, strategy_id=key, mode=context.mode, interval=context.interval,
+        cost_bps=12., slippage_bps=5.,
+    )
+    assert shared["metrics"]["loss_control_profile"] == PROFILE
+    assert single.metrics["loss_control_profile"] == PROFILE
+    assert shared["metrics"]["net_profit"] == pytest.approx(single.metrics["net_profit"])
+
+
+def test_unsupported_explicit_profile_is_rejected():
+    from backtest.approved_strategy_engine import ApprovedStrategyBacktestEngine
+
+    with pytest.raises(ValueError, match="independent long swing research"):
+        ApprovedStrategyBacktestEngine().run(
+            {}, strategy_id=EMA, mode="swing", interval="1d",
+            loss_control_profile="unknown",
+        )

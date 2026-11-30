@@ -461,6 +461,8 @@ class PortfolioBacktestService:
                     "exit_confirmation_interval": profile.interval,
                     "risk_fraction": 0.005,
                     "risk_basis": "conditional_reference_unless_explicit_hard_stop",
+                    "loss_control_profile": result["metrics"].get("loss_control_profile"),
+                    "loss_control_scope": "independent_research_backtest",
                     "partial_exits": approved_context.horizon
                     in {"medium_term", "long_term"},
                     "square_off_ist": "15:00" if mode == "intraday" else None,

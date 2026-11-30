@@ -48,7 +48,7 @@ class ApprovedStrategyBacktestEngine:
         signal_context=None,
         execution_sessions=None,
         evaluation_start=None,
-        loss_control_profile=None,
+        loss_control_profile="auto",
     ):
         from backtest.multi_strategy_backtest_engine import MultiStrategyBacktestEngine
         from backtest.portfolio_engine import SharedPortfolioEngine
@@ -70,6 +70,13 @@ class ApprovedStrategyBacktestEngine:
         from services.paper_admission_policy import admit, fingerprint, validate
 
         policy = validate(admission_policy) if admission_policy is not None else None
+        if loss_control_profile == "auto":
+            from backtest.swing_loss_controls import PROFILE, STRATEGIES
+
+            loss_control_profile = (
+                PROFILE if strategy_id in STRATEGIES and mode == "swing"
+                and policy is None else None
+            )
         if loss_control_profile is not None:
             from backtest.swing_loss_controls import PROFILE, STRATEGIES
 

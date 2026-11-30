@@ -88,6 +88,7 @@ class SharedPortfolioEngine:
         progress=None,
         horizon=None,
         evaluation_start=None,
+        loss_control_profile="auto",
     ) -> dict[str, Any]:
         definition = self.strategies.validate_strategy(strategy_id, mode=mode)
         if interval not in definition["intervals"]:
@@ -111,6 +112,7 @@ class SharedPortfolioEngine:
                 progress=progress,
                 horizon=horizon,
                 evaluation_start=evaluation_start,
+                loss_control_profile=loss_control_profile,
             )
         if strategy_id in AFFECTED:
             from backtest.annual_exit_engine import AnnualExitBacktestEngine

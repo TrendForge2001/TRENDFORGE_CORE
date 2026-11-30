@@ -195,6 +195,7 @@ def test_all_nineteen_real_route_simulations_reconcile_cash_and_fees(n):
         mode=context.mode,
         interval=context.interval,
         short_borrow_available=True,
+        loss_control_profile=None,
     )
     assert result["metrics"]["total_trades"] == 1, result["rejection_counts"]
     trade = result["trades"][0]
@@ -215,6 +216,7 @@ def test_all_nineteen_real_route_simulations_reconcile_cash_and_fees(n):
         cost_bps=12,
         slippage_bps=5,
         short_borrow_available=True,
+        loss_control_profile=None,
     )
     assert single.metrics["net_profit"] == pytest.approx(
         result["metrics"]["net_profit"]
