@@ -37,12 +37,14 @@ import {
 import { running, useWorkspace, type Launch } from "./workspace-state";
 import { Overlay } from "./ui/overlay";
 import Scanner from "./scanner";
+import StreakScanners from "./streak-scanners";
 import StockReports from "./stock-reports";
 import Backtests from "./backtests";
 import { Health, Runs, Strategies } from "./registry";
 
 const links = [
   { route: "scanner", label: "Scanner Workbench", icon: Crosshair },
+  { route: "streak-scanners", label: "Streak Scanners", icon: ListChecks },
   { route: "stocks", label: "Stock Reports", icon: FileChartColumn },
   { route: "backtests", label: "Backtest Lab", icon: FlaskConical },
   { route: "strategies", label: "Strategy Registry", icon: Layers3 },
@@ -612,6 +614,8 @@ export default function Workspace({ view }: { view: View }) {
         <main id="main" className="main-content">
           {view === "scanner" ? (
             <Scanner />
+          ) : view === "streak-scanners" ? (
+            <StreakScanners />
           ) : view === "stocks" ? (
             <Suspense fallback={<p role="status">Loading stock reports…</p>}>
               <StockReports />

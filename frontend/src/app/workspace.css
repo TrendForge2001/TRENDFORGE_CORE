@@ -392,3 +392,12 @@ select option {background:var(--surface);color:var(--text)}
 .ratio-label {white-space:normal;overflow-wrap:anywhere;text-align:right;max-width:65%}
 
 .chart-level-prices {display:flex;flex-wrap:wrap;gap:8px 18px;margin:8px 0;font-size:15px;font-weight:750;font-variant-numeric:tabular-nums}
+
+.streak-catalog {display:grid;gap:12px;padding:clamp(14px,3vw,26px)}
+.streak-catalog select {width:100%;max-width:38rem;min-width:0}
+.streak-catalog article {min-width:0;overflow-wrap:anywhere}
+.streak-catalog article p {margin:6px 0 14px}
+.streak-catalog pre {white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem;line-height:1.55;padding:12px;background:var(--canvas);border:1px solid var(--line);border-radius:8px}
+.streak-facts {display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:12px;margin:16px 0}
+.streak-facts dt {color:var(--muted);font-size:.8rem}
+.streak-facts dd {margin:4px 0 0;font-weight:600}

@@ -1,5 +1,6 @@
 export const views = [
   "scanner",
+  "streak-scanners",
   "stocks",
   "backtests",
   "strategies",
