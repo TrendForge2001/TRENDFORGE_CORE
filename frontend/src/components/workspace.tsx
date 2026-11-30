@@ -38,6 +38,7 @@ import { running, useWorkspace, type Launch } from "./workspace-state";
 import { Overlay } from "./ui/overlay";
 import Scanner from "./scanner";
 import StreakScanners from "./streak-scanners";
+import PaperTools from "./paper-tools";
 import StockReports from "./stock-reports";
 import Backtests from "./backtests";
 import { Health, Runs, Strategies } from "./registry";
@@ -47,6 +48,7 @@ const links = [
   { route: "streak-scanners", label: "Streak Scanners", icon: ListChecks },
   { route: "stocks", label: "Stock Reports", icon: FileChartColumn },
   { route: "backtests", label: "Backtest Lab", icon: FlaskConical },
+  { route: "paper", label: "Paper Trading", icon: PanelsTopLeft },
   { route: "strategies", label: "Strategy Registry", icon: Layers3 },
   { route: "runs", label: "Audit & Exports", icon: ClipboardList },
   { route: "health", label: "Risk & Data Health", icon: ShieldCheck },
@@ -532,18 +534,6 @@ export default function Workspace({ view }: { view: View }) {
         <div className="sidebar-bottom">
           <a
             className="connection-control"
-            href="/app/classic/paper_session"
-            title="Paper tools"
-          >
-            <span className="connection-icon">
-              <PanelsTopLeft size={16} />
-            </span>
-            <span className="connection-text">
-              <strong>Paper tools</strong>
-            </span>
-          </a>
-          <a
-            className="connection-control"
             href="/owner/logout"
             title="Sign out"
           >
@@ -622,6 +612,8 @@ export default function Workspace({ view }: { view: View }) {
             </Suspense>
           ) : view === "backtests" ? (
             <Backtests onLaunch={() => setLauncher({ kind: "backtest" })} />
+          ) : view === "paper" ? (
+            <PaperTools />
           ) : view === "strategies" ? (
             <Strategies
               onLaunch={(strategy) =>

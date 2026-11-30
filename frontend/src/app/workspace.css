@@ -403,3 +403,6 @@ select option {background:var(--surface);color:var(--text)}
 .streak-facts dd {margin:4px 0 0;font-weight:600}
 .streak-results {display:grid;gap:4px;padding:0;margin:10px 0;list-style:none}
 .streak-results li {display:flex;flex-wrap:wrap;gap:8px 18px;padding:8px 0;border-bottom:1px solid var(--line)}
+.paper-tabs {display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.paper-tabs button[aria-pressed="true"] {border-color:var(--green)}
+.paper-tabs + .panel th small {display:block;font-weight:400}
