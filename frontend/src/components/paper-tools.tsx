@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { human, money } from "@/lib/model";
-import { useWorkspace } from "./workspace-state";
+import { useSearchParams } from "next/navigation";
+import { downloadCore, useWorkspace } from "./workspace-state";
 
 type Trade = Record<string, string | number | null>;
 type Snapshot = {
@@ -18,6 +19,8 @@ type Automation = {
 };
 type Readiness = {
   kill_switch?: boolean;
+  can_open_new_positions?: boolean;
+  entry_storage_policy?: { entry_allowed: boolean; mode: string };
   automatic_monitor?: { enabled?: boolean; running?: boolean; last_error?: string };
 };
 const periods = { all: "All time", daily: "Today", weekly: "This week", monthly: "This month", yearly: "This year" };
@@ -52,6 +55,9 @@ function Trades({ rows, closed }: { rows: Trade[]; closed: boolean }) {
 
 export default function PaperTools() {
   const { read } = useWorkspace();
+  const query = useSearchParams();
+  const [validation, setValidation] = useState<unknown>();
+  const [notice, setNotice] = useState("");
   const [view, setView] = useState<"positions" | "reports" | "readiness">("positions");
   const [period, setPeriod] = useState("all");
   const [snapshot, setSnapshot] = useState<Snapshot>();
@@ -111,12 +117,30 @@ export default function PaperTools() {
     setActionError("");
     try {
       await read(path, { method: "POST", body: JSON.stringify(payload) });
+      setNotice("Paper control accepted.");
     } catch (error) {
       setActionError(error instanceof Error ? error.message : "Paper control request failed.");
     } finally {
       setBusy(false);
     }
   }
+  function paperEntry(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    void safetyControl("paper/open", {
+      symbol: String(data.get("symbol")).trim().toUpperCase(), side: data.get("side"),
+      quantity: Number(data.get("quantity")), price: Number(data.get("price")),
+      stoploss: Number(data.get("stoploss")), target2: Number(data.get("target2")),
+    });
+  }
+  async function inspect(action: () => Promise<void>) {
+    setBusy(true); setActionError("");
+    try { await action(); }
+    catch (error) { setActionError(error instanceof Error ? error.message : "Paper request failed."); }
+    finally { setBusy(false); }
+  }
+  const canOpen = readiness?.can_open_new_positions === true &&
+    readiness.entry_storage_policy?.entry_allowed === true && readiness.entry_storage_policy.mode !== "blocked";
   const monitor = readiness?.automatic_monitor;
   const startAllowed = !!automation?.worker_running && !automation.enabled &&
     !automation.blockers.length && readiness?.kill_switch === false &&
@@ -134,12 +158,24 @@ export default function PaperTools() {
         {view === "positions" && snapshot && <>
           <p>{snapshot.portfolio.positions.length} open · Unrealised P&amp;L {money(snapshot.portfolio.unrealized_pnl)} · Lifetime realised P&amp;L {money(snapshot.portfolio.realized_pnl)}</p>
           <Trades rows={snapshot.portfolio.positions} closed={false} />
+          <details open={query.has("review_symbol")}><summary>Supervised paper entry</summary>
+            <form className="tf-native-form" onSubmit={paperEntry}>
+              <label>NSE symbol <input name="symbol" defaultValue={query.get("review_symbol") ?? ""} required /></label>
+              <label>Paper side <select name="side"><option>BUY</option><option>SHORT</option></select></label>
+              <label>Quantity <input name="quantity" type="number" min={1} defaultValue={1} required /></label>
+              <label>Simulated entry <input name="price" type="number" min=".01" step="any" required /></label>
+              <label>Stoploss <input name="stoploss" type="number" min={0} step="any" defaultValue={0} /></label>
+              <label>Target <input name="target2" type="number" min={0} step="any" defaultValue={0} /></label>
+              <div><button className="button" disabled={busy || !canOpen}>Open paper position</button></div>
+            </form>
+          </details>
         </>}
         {view === "reports" && <>
           <label htmlFor="paper-report-period">Trade report period</label>
           <select id="paper-report-period" value={period} onChange={event => { setSnapshot(undefined); setPeriod(event.target.value); }}>
             {Object.entries(periods).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
+          <div><button className="button" disabled={busy || !snapshot} onClick={() => void inspect(() => downloadCore(`paper/trade-reports.xlsx?period=${period}`, `trendforge-paper-trades-${period}.xlsx`))}>Download trade report (.xlsx)</button></div>
           {snapshot && <><p>{snapshot.summary.closed_fills} fills · Realised P&amp;L {money(snapshot.summary.realized_pnl)}</p><Trades rows={snapshot.closed_trades} closed /></>}
         </>}
         {view !== "readiness" && !snapshot && !errors.length && <p role="status">Loading paper ledger…</p>}
@@ -156,10 +192,16 @@ export default function PaperTools() {
             <button type="button" className="button" disabled={busy} onClick={() => void safetyControl("paper/monitor/tick")}>Run quote monitor</button>
             <button type="button" className="button" disabled={busy} onClick={() => void safetyControl("paper/strategy-monitor/tick")}>Run strategy exit monitor</button>
           </div>
-          {busy && <p role="status">Updating automation…</p>}
-          {actionError && <p role="alert" className="negative">{actionError}</p>}
+          <div className="paper-tabs">
+            <button className="button" disabled={busy || automation?.enabled === true} onClick={() => void safetyControl("technical/multi-strategy/validation/run", { universes: ["NIFTY 500"], modes: ["swing"], source: "all", limit: null })}>Validate saved strategies</button>
+            <button className="button" disabled={busy} onClick={() => void inspect(async () => setValidation(await read("technical/multi-strategy/validation/status")))}>Check validation progress</button>
+            <button className="button" disabled={busy || readiness?.kill_switch !== true} onClick={() => void safetyControl("paper/kill-switch", { enabled: false })}>Release kill switch</button>
+          </div>
+          {validation != null && <pre>{JSON.stringify(validation, null, 2)}</pre>}
         </>}
-        <a href="/app/classic/paper_session">Advanced paper tools and exports</a>
+        {busy && <p role="status">Updating paper tools…</p>}
+        {notice && <p role="status">{notice}</p>}
+        {actionError && <p role="alert" className="negative">{actionError}</p>}
       </section>
     </>
   );

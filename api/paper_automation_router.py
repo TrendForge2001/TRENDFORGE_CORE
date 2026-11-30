@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from api.admin_auth import require_admin_api_key
@@ -81,6 +81,20 @@ def paper_automation_router(
             return PaperTradeReports(paper).statement(period=period)
         except Exception:
             raise HTTPException(503, "Paper trade report is unavailable") from None
+
+    @router.get("/trade-reports.xlsx")
+    def trade_report_export(
+        period: Literal["daily", "weekly", "monthly", "yearly", "all"] = "all",
+    ):
+        from core.report_access import encrypted_excel
+        from webapp.paper_trade_reports import workbook
+
+        result = encrypted_excel(workbook(trade_reports(period)))
+        return Response(
+            result,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Cache-Control": "private, no-store"},
+        )
 
     @router.get("/strategy-pnl")
     def strategy_pnl(

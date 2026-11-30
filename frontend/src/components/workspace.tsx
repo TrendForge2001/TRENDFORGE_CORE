@@ -39,6 +39,8 @@ import { Overlay } from "./ui/overlay";
 import Scanner from "./scanner";
 import StreakScanners from "./streak-scanners";
 import PaperTools from "./paper-tools";
+import KiteWindow from "./kite-window";
+import InstitutionalData from "./institutional-data";
 import StockReports from "./stock-reports";
 import Backtests from "./backtests";
 import { Health, Runs, Strategies } from "./registry";
@@ -49,6 +51,9 @@ const links = [
   { route: "stocks", label: "Stock Reports", icon: FileChartColumn },
   { route: "backtests", label: "Backtest Lab", icon: FlaskConical },
   { route: "paper", label: "Paper Trading", icon: PanelsTopLeft },
+  { route: "kite", label: "Kite Connection", icon: TrendingUp },
+  { route: "fundamentals", label: "Fundamentals", icon: FileChartColumn },
+  { route: "institutional", label: "Institutional Data", icon: Layers3 },
   { route: "strategies", label: "Strategy Registry", icon: Layers3 },
   { route: "runs", label: "Audit & Exports", icon: ClipboardList },
   { route: "health", label: "Risk & Data Health", icon: ShieldCheck },
@@ -606,14 +611,18 @@ export default function Workspace({ view }: { view: View }) {
             <Scanner />
           ) : view === "streak-scanners" ? (
             <StreakScanners />
-          ) : view === "stocks" ? (
+          ) : view === "stocks" || view === "fundamentals" ? (
             <Suspense fallback={<p role="status">Loading stock reports…</p>}>
-              <StockReports />
+              <StockReports fundamentals={view === "fundamentals"} />
             </Suspense>
           ) : view === "backtests" ? (
             <Backtests onLaunch={() => setLauncher({ kind: "backtest" })} />
           ) : view === "paper" ? (
-            <PaperTools />
+            <Suspense fallback={<p role="status">Loading paper tools…</p>}><PaperTools /></Suspense>
+          ) : view === "kite" ? (
+            <KiteWindow />
+          ) : view === "institutional" ? (
+            <InstitutionalData />
           ) : view === "strategies" ? (
             <Strategies
               onLaunch={(strategy) =>

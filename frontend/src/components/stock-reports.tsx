@@ -518,7 +518,7 @@ function StockReportContent({ report }: { report: StockReport }) {
     report.trade_plan.indicator_references ?? {},
   );
   const rating = report.rating ?? {};
-  const paper = `/app/classic/paper_session?${new URLSearchParams({ review_symbol: report.symbol })}`;
+  const paper = `/app/workbench/paper/?${new URLSearchParams({ review_symbol: report.symbol })}`;
   async function downloadHtml() {
     setExporting(true);
     try {
@@ -786,7 +786,7 @@ function StockReportContent({ report }: { report: StockReport }) {
   );
 }
 
-export default function StockReports() {
+export default function StockReports({ fundamentals = false }: { fundamentals?: boolean }) {
   const { catalog, catalogError, read, universe } = useWorkspace();
   const query = useSearchParams();
   const linkedSymbol = query.get("symbol")?.trim().toUpperCase() ?? "";
@@ -912,7 +912,7 @@ export default function StockReports() {
           <div className="breadcrumb">
             Workspace <span>/</span> Stock Reports
           </div>
-          <h1>Stock Reports</h1>
+          <h1>{fundamentals ? "Fundamental insights" : "Stock Reports"}</h1>
           <p>
             Review the price, technical setup, company data and source evidence
             for an NSE stock.

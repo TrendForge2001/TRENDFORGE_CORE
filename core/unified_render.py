@@ -66,7 +66,9 @@ def build_unified_app(core_app: Any, *, serve_workbench: bool = False) -> Starle
         from core.report_access import validate_portal_secrets
 
         validate_portal_secrets()
-        logging.getLogger("uvicorn.error").warning("TrendForge host started. Verify paper automation and exit monitor status.")
+        logging.getLogger("uvicorn.error").warning(
+            "TrendForge host started. Verify paper automation and exit monitor status."
+        )
         async with core_lifespan(core_app), streamlit_lifespan(streamlit_app):
             from services.research_recovery import restore_configured_snapshot
             from services.research_storage_boot import verify_research_storage_boot
@@ -91,7 +93,9 @@ def build_unified_app(core_app: Any, *, serve_workbench: bool = False) -> Starle
                 try:
                     await asyncio.to_thread(record_restart)
                 except Exception:
-                    logging.getLogger("uvicorn.error").exception("Could not record paper restart notification")
+                    logging.getLogger("uvicorn.error").exception(
+                        "Could not record paper restart notification"
+                    )
             yield
 
     async def render_liveness(_request):
@@ -133,7 +137,11 @@ def build_unified_app(core_app: Any, *, serve_workbench: bool = False) -> Starle
             Route("/app/watchlists", endpoint=homepage, methods=["GET", "HEAD"]),
             Route("/app/technical_scanner", endpoint=homepage, methods=["GET", "HEAD"]),
             *routes,
-            Mount("/app", app=streamlit_app, name="trendforge-ui"),
+            *(
+                []
+                if workbench_assets
+                else [Mount("/app", app=streamlit_app, name="trendforge-ui")]
+            ),
             Mount("/", app=core_app, name="trendforge-core"),
         ],
         lifespan=unified_lifespan,
