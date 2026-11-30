@@ -6,6 +6,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from scanner.technical_strategy import strategy_profile
+from tests.support.research_controls import research_controls_app
 from webapp.api_client import ApiError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -82,7 +83,13 @@ def page(monkeypatch, name, client):
     monkeypatch.setattr("webapp.runtime.api_client", lambda **kwargs: client)
     monkeypatch.setattr("webapp.runtime.admin_key_configured", lambda: True)
     monkeypatch.setattr("webapp.paper_workspace.admin_key_configured", lambda: True)
-    result = AppTest.from_file(ROOT / "webapp/pages" / name).run(timeout=15)
+    result = (
+        research_controls_app(
+            "backtest" if name == "kite_backtesting.py" else "scanner"
+        )
+        if name in {"kite_backtesting.py", "technical_scanner.py"}
+        else AppTest.from_file(ROOT / "webapp/pages" / name)
+    ).run(timeout=15)
     assert not result.exception
     return result
 
@@ -104,10 +111,10 @@ def test_scanner_mode_updates_history_before_first_submission(monkeypatch):
     button(app, "Scan stocks").click().run(timeout=15)
     assert not app.exception
     path, request = client.calls[-1]
-    assert path == "/reports/scan" and request["horizon"] == "long_term"
-    assert request["strategy_id"] == "tf_weekly_gap_recovery_ema50_100_floor"
+    assert path == "/reports/scan" and request["horizon"] == "short_term"
+    assert request["strategy_id"] == "tf_swing_ema20_50_rsi_volume"
     assert "execute_paper" not in request
-    assert request["period"] == strategy_profile("positional").default_period
+    assert request["period"] == strategy_profile("swing").default_period
 
 
 def test_backtest_strategy_sets_history_and_renders_only_trade_report(monkeypatch):
@@ -194,7 +201,7 @@ def test_paper_page_qualifies_stale_marks_and_keeps_safety_controls_available(
 
     class PaperClient:
         def get_json(self, path, **kwargs):
-            if path == "/workspace/paper-portfolio":
+            if path == "/paper/trade-reports":
                 return {
                     "portfolio": {
                         "open_positions": 0,
@@ -237,7 +244,7 @@ def test_paper_page_qualifies_stale_marks_and_keeps_safety_controls_available(
 
 @pytest.mark.parametrize(
     "failure",
-    ["/workspace/paper-portfolio", "/paper/readiness", "/pnl", "missing_portfolio"],
+    ["/paper/trade-reports", "/paper/readiness", "/pnl", "missing_portfolio"],
 )
 def test_paper_read_failures_preserve_emergency_controls_without_inventing_data(
     monkeypatch, failure
@@ -250,7 +257,7 @@ def test_paper_read_failures_preserve_emergency_controls_without_inventing_data(
             reads.append(path)
             if path == failure:
                 raise ApiError("Controlled snapshot failure", status_code=503)
-            if path == "/workspace/paper-portfolio":
+            if path == "/paper/trade-reports":
                 if failure == "missing_portfolio":
                     return {"status": "ready"}
                 return {
@@ -294,11 +301,11 @@ def test_paper_read_failures_preserve_emergency_controls_without_inventing_data(
         assert not button(app, label).disabled
     assert button(app, "Open paper position").disabled is (failure != "/pnl")
     assert set(reads) == {
-        "/workspace/paper-portfolio",
+        "/paper/trade-reports",
         "/paper/readiness",
         "/paper/automation",
     }
-    if failure in {"/workspace/paper-portfolio", "missing_portfolio"}:
+    if failure in {"/paper/trade-reports", "missing_portfolio"}:
         assert not any("No open paper positions" in item.value for item in app.info)
         assert not any(item.label == "Today's realized P&L" for item in app.metric)
         assert not app.get("download_button")
@@ -338,14 +345,16 @@ def test_watchlist_cache_is_partitioned_by_backend_url(monkeypatch):
     monkeypatch.setattr("webapp.runtime.api_url", lambda: backend[0])
     try:
         first = AppTest.from_file(ROOT / "webapp/pages/watchlists.py").run(timeout=15)
+        next(w for w in first.button if w.label == "→").click().run(timeout=15)
         assert not first.exception
-        assert len(first.selectbox) == 1
+        assert len([w for w in first.selectbox if w.label == "Stock list"]) == 1
         assert first.selectbox[0].label == "Stock list"
         assert first.dataframe[0].value["Symbol"].tolist() == ["TCS"]
         backend[0] = "https://second.test"
         second = AppTest.from_file(ROOT / "webapp/pages/watchlists.py").run(timeout=15)
+        next(w for w in second.button if w.label == "→").click().run(timeout=15)
         assert not second.exception
-        assert len(second.selectbox) == 1
+        assert len([w for w in second.selectbox if w.label == "Stock list"]) == 1
         assert second.dataframe[0].value["Symbol"].tolist() == ["SBIN"]
         assert {base for base, _ in calls} == {
             "https://first.test",
@@ -362,20 +371,17 @@ def test_stale_intraday_short_selection_is_replaced_by_weekly_scanner(monkeypatc
     app.session_state["scanner_horizon"] = "Intraday"
     app.run(timeout=15)
     strategy = next(w for w in app.selectbox if w.label == "Research strategy")
-    from scanner.strategy_horizons import HORIZONS, scanner_horizon_choices
+    from scanner.strategy_horizons import scanner_horizon_choices
 
-    assert len(strategy.options) == sum(
-        len(scanner_horizon_choices(h)) for h in HORIZONS
-    )
-    assert "Weekly" in strategy.options[0]
+    assert strategy.options == list(scanner_horizon_choices("short_term"))
     button(app, "Scan stocks").click().run(timeout=15)
     assert not app.exception
     path, payload = client.calls[-1]
     assert (
         path == "/reports/scan"
-        and payload["strategy_id"] == "tf_weekly_gap_recovery_ema50_100_floor"
+        and payload["strategy_id"] == "tf_swing_ema20_50_rsi_volume"
     )
-    assert payload["horizon"] == "long_term" and "execute_paper" not in payload
+    assert payload["horizon"] == "short_term" and "execute_paper" not in payload
 
 
 def test_compact_backtest_report_rerender_does_not_reexecute(

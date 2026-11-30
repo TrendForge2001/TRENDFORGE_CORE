@@ -6,6 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from core.deployment_role import cloud_read_only, on_render
+from scanner.strategy_scope import active_modes
 from webapp.api_client import ApiError
 from webapp.downloads import download_link
 from webapp.market_colours import market_frame
@@ -19,7 +20,7 @@ from webapp.ui import render_api_error
 def render_paper_automation(client, *, results=None, view=None):
     st.subheader("Automated paper trading")
     st.caption(
-        "Start admits validated BUY/SELL entries with fresh quotes. "
+        "Choose validated or research paper admission with fresh quotes. "
         "Stop blocks entries; monitored exits continue. Restart resets to OFF."
     )
     state = None
@@ -65,36 +66,40 @@ def render_paper_automation(client, *, results=None, view=None):
                 + "; ".join(labels.get(code, code) for code in state["blockers"])
             )
         render_paper_storage_setup(state.get("storage_setup"))
-        policy = state.get("account_policy") or {}
-        if policy.get("policy_version") == "pc-paper-v1":
-            st.caption(
-                f"Paper capital: ₹{policy['capital']:,.0f} · "
-                f"₹{policy['cash_reserve']:,.0f} fixed reserve · "
-                f"{policy['max_open_positions']} positions · "
-                f"{policy['max_daily_entries']} new entries per day."
-            )
-        if state.get("last_error"):
-            st.warning(state["last_error"])
-        staged = state.get("staged_execution") or {}
-        if staged:
-            pending = staged.get(
-                "pending_count", len(state.get("pending_triggers", []))
-            )
-            st.caption(
-                f"Next-candle triggers: {pending} pending · "
-                f"{staged.get('opened_count', 0)} fills in the latest trigger poll."
-            )
-            if staged.get("events"):
-                with st.expander("Trigger, expiry and entry outcomes"):
-                    st.dataframe(
-                        pd.DataFrame(staged["events"]), hide_index=True, width="stretch"
-                    )
-        if state.get("worker_running") is not True:
-            st.warning(
-                "The automation worker is stopped. Turning ON alone cannot run scans "
-                "until the backend worker is available."
-            )
-        st.caption("Paper universe: " + str(state.get("universe") or "NIFTY 500"))
+        with st.expander("Account policy & trigger details"):
+            policy = state.get("account_policy") or {}
+            if policy.get("policy_version") == "pc-paper-v1":
+                st.caption(
+                    f"Paper capital: ₹{policy['capital']:,.0f} · "
+                    f"₹{policy['cash_reserve']:,.0f} fixed reserve · "
+                    f"{policy['max_open_positions']} positions · "
+                    f"{policy['max_daily_entries']} new entries per day."
+                )
+            if state.get("last_error"):
+                st.warning(state["last_error"])
+            staged = state.get("staged_execution") or {}
+            if staged:
+                pending = staged.get(
+                    "pending_count", len(state.get("pending_triggers", []))
+                )
+                st.caption(
+                    f"Next-candle triggers: {pending} pending · "
+                    f"{staged.get('opened_count', 0)} fills in the latest trigger poll."
+                )
+                if staged.get("events"):
+                    with st.expander("Trigger, expiry and entry outcomes"):
+                        st.dataframe(
+                            pd.DataFrame(staged["events"]),
+                            hide_index=True,
+                            width="stretch",
+                        )
+            if state.get("worker_running") is not True:
+                st.warning(
+                    "The automation worker is stopped. Turning ON alone "
+                    "cannot run scans "
+                    "until the backend worker is available."
+                )
+            st.caption("Paper universe: " + str(state.get("universe") or "NIFTY 500"))
         scan_progress = state.get("scanner_progress") or {}
         total = scan_progress.get("requested_symbols", 0)
         processed = scan_progress.get("processed_symbols", 0)
@@ -169,7 +174,7 @@ def render_paper_automation(client, *, results=None, view=None):
                     "/technical/multi-strategy/validation/run",
                     {
                         "universes": ["NIFTY 500"],
-                        "modes": ["intraday", "swing", "positional"],
+                        "modes": list(active_modes()),
                         "source": "all",
                         "limit": None,
                     },
@@ -352,6 +357,23 @@ def render_execution_diagnostics(state: dict) -> None:
 def render_automation_switch(client, state: dict | None) -> None:
     """Keep operator controls above expanding scope and diagnostic details."""
     if state is not None:
+        research_mode = st.checkbox(
+            "Research paper testing — historical qualification is not required",
+            value=state.get("admission_mode") == "research",
+            disabled=state["enabled"],
+            key="paper_research_mode",
+        )
+        if research_mode:
+            st.warning(
+                "RESEARCH PAPER: historically unqualified strategies. BUY-only; "
+                "saved account limits and approved exits apply. Scans require at least "
+                "90% successful coverage; failed stocks cannot enter."
+            )
+            st.caption(
+                "Research fills are labelled in reports and share the existing "
+                "paper account. "
+                "A restart requires an explicit Start."
+            )
         confirmed = True
         if on_render() and not cloud_read_only():
             confirmed = st.checkbox(
@@ -360,16 +382,19 @@ def render_automation_switch(client, state: dict | None) -> None:
                 key="render_paper_executor_confirmed",
                 disabled=state["enabled"],
             )
-        assumed = st.checkbox(
-            "Assume short availability for paper simulation",
-            value=state.get("assume_short_borrow", False),
-            disabled=state["enabled"],
-            key="paper_short_borrow",
-        )
-        st.caption(
-            "Required for the four new bearish EMA/pivot setups. "
-            "This is a simulation assumption, not a broker borrow check."
-        )
+        assumed = False
+        if "intraday" in active_modes():
+            assumed = st.checkbox(
+                "Assume short availability for paper simulation",
+                value=state.get("assume_short_borrow", False),
+                disabled=state["enabled"],
+                key="paper_short_borrow",
+            )
+        else:
+            st.caption(
+                "Short-term and long-term scanners are long-only. "
+                "Bearish setups show exits of existing longs."
+            )
         can_start = (
             admin_key_configured()
             and confirmed
@@ -386,6 +411,8 @@ def render_automation_switch(client, state: dict | None) -> None:
         ):
             try:
                 payload = {"enabled": True, "universe": "NIFTY 500"}
+                if research_mode:
+                    payload["admission_mode"] = "research"
                 if on_render():
                     payload["confirm_render_executor"] = confirmed
                 if assumed or state.get("assume_short_borrow"):

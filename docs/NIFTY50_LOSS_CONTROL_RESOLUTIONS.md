@@ -3,8 +3,8 @@
 Source: owner's Gemini narrative supplied 30 November 2026. The five underlying
 NIFTY 50 exports and daily price paths were not attached to this request. Its
 totals, Sharpe ratios, proposed fivefold scaling and claimed fee savings are
-unverified. The narrative refers to strategy-v16; this checkout's registry is
-strategy-v12. Do not treat the two as identical implementations.
+unverified. The initial review used a strategy-v12 checkout; this deployment
+integrates the loss controls with the current strategy-v16 production source.
 
 ## Default independent research backtests
 
@@ -35,6 +35,8 @@ result = ApprovedStrategyBacktestEngine().run(
 - Includes modeled stop slippage and entry/exit fees in sizing risk.
 - Keeps account risk at 0.5% of opening marked equity and caps a position's
   entry cash budget at one-third of that equity, including the entry fee.
+  A larger research risk override is capped at 0.5% for this profile; a smaller
+  override is respected. Effective risk is recorded separately in reports.
 - Activates a resting protective stop, including on the entry candle. A gap
   through the stop fills at the adverse open, followed by slippage; it does not
   guarantee a maximum loss or erase gap risk.

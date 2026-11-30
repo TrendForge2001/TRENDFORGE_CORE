@@ -1,6 +1,7 @@
 """Immutable, checksummed report files stored next to the PC data directory."""
 
 import base64
+import gzip
 import hashlib
 import json
 import os
@@ -12,6 +13,10 @@ from pathlib import Path
 from services.research_report import csv_report
 
 MAX_BATCH_BYTES = 64 * 1024 * 1024
+
+
+class ArchiveSizeExceeded(ValueError):
+    """A report exceeds the per-file archive bound."""
 
 
 def validate_batch(batch):
@@ -90,7 +95,7 @@ class ResearchArchive:
         csv_bytes, workbook = validate_batch(batch)
         encoded = json.dumps(batch, allow_nan=False, ensure_ascii=False).encode("utf-8")
         if len(encoded) > MAX_BATCH_BYTES:
-            raise ValueError("Report backup exceeds the maximum size")
+            raise ArchiveSizeExceeded("Report backup exceeds the maximum size")
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         destination = self._target(batch["batch_id"])
         if destination.exists():
@@ -116,21 +121,75 @@ class ResearchArchive:
     @staticmethod
     def read(path):
         path = Path(path)
+        if not path.exists() and path.name == "batch.json":
+            path = path.with_suffix(".json.gz")
         if path.stat().st_size > MAX_BATCH_BYTES:
-            raise ValueError("Report backup exceeds the maximum size")
-        batch = json.loads(path.read_text(encoding="utf-8"))
+            raise ArchiveSizeExceeded("Report backup exceeds the maximum size")
+        if path.suffix == ".gz":
+            with gzip.open(path, "rb") as stream:
+                raw = stream.read(MAX_BATCH_BYTES + 1)
+            if len(raw) > MAX_BATCH_BYTES:
+                raise ArchiveSizeExceeded("Report backup exceeds the maximum size")
+            batch = json.loads(raw)
+        else:
+            batch = json.loads(path.read_text(encoding="utf-8"))
         validate_batch(batch)
         return batch
+
+    def retired_scans(self):
+        path = self.root / ".retired_scans.json"
+        if not path.exists():
+            return set()
+        rows = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(rows, list) or not all(isinstance(x, str) for x in rows):
+            raise ValueError("Scanner retention manifest is invalid")
+        return set(rows)
+
+    def retire_scans(self, identifiers):
+        ids = set(identifiers)
+        for key in ids:
+            target = self._target(key)
+            if target.is_symlink():
+                raise ValueError("Report archive target is invalid")
+            if target.exists() and self.read(target / "batch.json")["kind"] != "scan":
+                raise ValueError("Scanner retention cannot remove backtest evidence")
+        self.root.mkdir(parents=True, exist_ok=True)
+        path = self.root / ".retired_scans.json"
+        temp = path.with_suffix(".tmp")
+        with temp.open("w", encoding="utf-8") as handle:
+            json.dump(sorted(self.retired_scans() | ids), handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+        temp.replace(path)
+        for key in ids:
+            target = self._target(key)
+            if target.exists():
+                shutil.rmtree(target, ignore_errors=False)
 
     def restore(self, repository):
         restored, invalid = 0, 0
         if not self.root.is_dir():
             return {"restored": restored, "invalid": invalid}
-        for path in sorted(self.root.glob("*/batch.json")):
+        try:
+            retired = self.retired_scans()
+        except (OSError, ValueError):
+            retired = None
+        for folder in sorted(
+            {
+                p.parent
+                for pattern in ("*/batch.json", "*/batch.json.gz")
+                for p in self.root.glob(pattern)
+            }
+        ):
+            path = folder / "batch.json"
             if path.parent.name.startswith(".partial-"):
                 continue
             try:
                 batch = self.read(path)
+                if batch["kind"] == "scan" and (
+                    retired is None or batch["batch_id"] in retired
+                ):
+                    continue
                 existing = repository.get(batch["batch_id"])
                 if (
                     existing is not None

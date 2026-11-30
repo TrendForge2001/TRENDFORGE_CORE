@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
-from types import SimpleNamespace
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -149,15 +147,15 @@ def test_scanner_result_api_does_not_trigger_work():
 def test_navigation_has_dedicated_scanner_and_backtesting_tabs():
     assert list(NAVIGATION_SPEC) == [
         "TECHNICAL SCAN",
-        "FUNDAMENTAL SCAN",
-        "AMC / BIG SHARK / INSTITUTIONAL",
+        "FUNDAMENTALS",
+        "INSTITUTIONAL DATA",
     ]
     scan = Path("webapp/pages/technical_scanner.py").read_text(encoding="utf-8")
     back = Path("webapp/pages/kite_backtesting.py").read_text(encoding="utf-8")
     selection = Path("webapp/nifty_selection.py").read_text(encoding="utf-8")
     assert "render_research_workspace(" in scan
     assert "/technical/scan" in selection
-    assert "render_portfolio_backtesting" in back
+    assert "scanner_backtests" in back
     assert '"/reports/" + kind' in Path("webapp/research_workspace.py").read_text()
     assert '"execute_paper": False' in selection
 

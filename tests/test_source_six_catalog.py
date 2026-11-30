@@ -1,12 +1,10 @@
-"""Exactly six active source strategies; historical lineage grants exit access only."""
+"""Active short/long-term scanners; historical lineage grants exit access only."""
 
-from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
-from streamlit.testing.v1 import AppTest
 
 from api.app import create_app
 from scanner.ema_pivot_setups import EMA_PIVOT_SETUPS
@@ -14,6 +12,7 @@ from scanner.multi_strategy_engine import MultiStrategyEngine
 from scanner.strategy_registry import get_strategy, list_strategies
 from scanner.workspace_strategies import strategy_choices
 from services.technical_trading_service import TechnicalTradingService
+from tests.support.research_controls import research_controls_app
 
 EXPECTED = {
     "tf_intraday_ema9_20_momentum",
@@ -30,6 +29,14 @@ EXPECTED = {
     "tf_weekly_gap_recovery_ema50_100_floor",
     "tf_daily_vwma20_50_rsi_fibonacci_yearly",
 } | set(EMA_PIVOT_SETUPS)
+PAUSED = {
+    key
+    for key in EXPECTED
+    if key.startswith("tf_intraday_")
+    or key.startswith("tf_ema9_26_")
+    or "_bearish_" in key
+}
+EXPECTED -= PAUSED
 RETIRED = {
     "tf_intraday_ema20_50_rsi_volume",
     "tf_intraday_supertrend_vwap_pivots",
@@ -50,7 +57,7 @@ RETIRED = {
 def test_catalog_and_every_workspace_selector_expose_only_the_source_six():
     assert {row["strategy_id"] for row in list_strategies()} == EXPECTED
     choices = [strategy_choices(mode) for mode in ["intraday", "swing", "positional"]]
-    assert [len(choice) for choice in choices] == [15, 10, 4]
+    assert [len(choice) for choice in choices] == [0, 4, 5]
     assert {value for choice in choices for value in choice.values()} == EXPECTED
     assert list_strategies(source="template") == []
     health = MultiStrategyEngine().readiness()
@@ -100,9 +107,12 @@ def test_omitted_strategy_routes_to_an_active_source_pair_instead_of_legacy_mome
     client = TestClient(
         create_app(SimpleNamespace(technical_trading_service=lambda: Service()))
     )
+    assert client.post("/technical/scan", json={"symbols": ["TCS"]}).status_code == 422
     assert (
-        client.post("/technical/scan", json={"symbols": ["TCS"]}).json()["strategy_id"]
-        == "tf_intraday_ema9_20_momentum"
+        client.post(
+            "/technical/scan", json={"symbols": ["TCS"], "mode": "swing"}
+        ).json()["strategy_id"]
+        == "tf_swing_ema20_50_rsi_volume"
     )
     assert (
         client.post("/technical/backtest", json={"symbol": "TCS"}).json()["strategy_id"]
@@ -156,21 +166,12 @@ def test_compact_positional_choices_exclude_review_only_without_guessed_scores(
 
     monkeypatch.setattr("webapp.runtime.api_client", lambda **kwargs: Client())
     monkeypatch.setattr("webapp.runtime.admin_key_configured", lambda: True)
-    app = AppTest.from_file(
-        Path(__file__).resolve().parents[1] / "webapp/pages/kite_backtesting.py"
-    ).run(timeout=15)
+    app = research_controls_app("backtest").run(timeout=15)
     app.session_state["backtest_horizon"] = "Long Term"
     app.run(timeout=15)
     from scanner.strategy_horizons import scanner_horizon_choices
 
     choices = scanner_horizon_choices("long_term")
     assert "tf_long_ema100_200" in {row["strategy_id"] for row in choices.values()}
-    assert app.selectbox[0].options == [
-        *choices,
-        *{
-            name: row
-            for horizon in ("intraday", "short_swing", "short_term", "medium_term")
-            for name, row in scanner_horizon_choices(horizon).items()
-        },
-    ]
+    assert app.selectbox[0].options == list(choices)
     assert not app.exception and not app.warning and not calls

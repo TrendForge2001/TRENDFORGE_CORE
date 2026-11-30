@@ -25,6 +25,7 @@ from config.scanner_capacity import MAX_SCAN_SYMBOLS, SCAN_BATCH_SIZE
 from database.repositories.backtest_results import BacktestResultsRepository
 from indicators.indicator_engine import IndicatorEngine
 from scanner.ema_pivot_setups import EMA_PIVOT_SETUPS
+from scanner.portfolio_policy import number
 from scanner.strategy_registry import registry_readiness
 from scanner.technical_strategy import (
     entry_decision,
@@ -34,6 +35,7 @@ from scanner.technical_strategy import (
 )
 from scanner.workspace_strategies import validate_workspace_strategy, workspace_signal
 from services.candle_batches import scan_candles
+from services.stock_report_evidence import capture as capture_report_evidence
 
 logger = logging.getLogger(__name__)
 
@@ -236,6 +238,8 @@ class TechnicalTradingService:
     def _execution_block_reason(
         cls, frame: pd.DataFrame, *, mode: str, now: datetime
     ) -> str | None:
+        from services.trading_calendar import is_market_day, latest_completed_session
+
         current = (
             now.replace(tzinfo=cls.MARKET_TZ)
             if now.tzinfo is None
@@ -245,7 +249,7 @@ class TechnicalTradingService:
         if stamp is None:
             return "invalid_candle_timestamp"
         if mode == "intraday":
-            if current.weekday() >= 5 or not time(9, 15) <= current.time() < time(
+            if not is_market_day(current) or not time(9, 15) <= current.time() < time(
                 14, 45
             ):
                 return "intraday_entry_window_closed"
@@ -258,11 +262,7 @@ class TechnicalTradingService:
             ):
                 return "stale_candles"
             return None
-        expected = current.date()
-        if current.time() < time(15, 30):
-            expected -= timedelta(days=1)
-        while expected.weekday() >= 5:
-            expected -= timedelta(days=1)
+        expected = latest_completed_session(current)
         return None if stamp.date() == expected else "stale_candles"
 
     @staticmethod
@@ -273,6 +273,7 @@ class TechnicalTradingService:
         interval: str,
         unavailable: bool = False,
         error: Exception | None = None,
+        provider_failure=None,
     ) -> dict[str, Any]:
         reference = uuid4().hex[:12]
         validation = isinstance(error, TechnicalTradingValidationError)
@@ -298,6 +299,19 @@ class TechnicalTradingService:
                 else "Technical analysis failed"
             )
         )
+        from services.scanner_data_health import detail, provider_detail
+
+        data = (
+            provider_detail(provider_failure)
+            if unavailable
+            else detail(
+                "DAILY_WARMUP_NOT_READY"
+                if validation and "completed candles" in str(error)
+                else "ANNUAL_REFERENCE_MISSING"
+                if validation and "prior-year" in str(error)
+                else "CANDLE_HISTORY_INVALID"
+            )
+        )
         return {
             "symbol": symbol,
             "mode": mode,
@@ -310,6 +324,7 @@ class TechnicalTradingService:
             "error_code": code,
             "error_reference": reference,
             "fundamentals_used": False,
+            **data,
         }
 
     @classmethod
@@ -500,7 +515,13 @@ class TechnicalTradingService:
         tick_size: float = 0.05,
         progress=None,
         horizon=None,
+        notify_paper: bool = True,
+        include_report_evidence: bool = False,
     ) -> dict[str, Any]:
+        if execute_paper and not notify_paper:
+            raise TechnicalTradingValidationError(
+                "Paper execution cannot be requested from a read-only report"
+            )
         from scanner.annual_exit_policy import AFFECTED
         from scanner.approved_strategies import active
         from scanner.vwma_yearly import STRATEGY_ID as VWMA_YEARLY_ID
@@ -524,6 +545,7 @@ class TechnicalTradingService:
                     now=now,
                     progress=progress,
                     tick_size=tick_size,
+                    include_report_evidence=include_report_evidence,
                 )
             except ValueError as exc:
                 raise TechnicalTradingValidationError(str(exc)) from None
@@ -549,8 +571,13 @@ class TechnicalTradingService:
 
         observed_now = now or datetime.now(self.MARKET_TZ)
 
+        from services.institutional_stock_rating import load_snapshot, scanner_rating
+        from services.trading_calendar import latest_completed_session
+
+        institutional = load_snapshot(self)
+
         results: list[dict[str, Any]] = []
-        for symbol, raw, _failure in scan_candles(
+        for symbol, raw, failure in scan_candles(
             self.market_data,
             requested,
             period="5y"
@@ -565,6 +592,7 @@ class TechnicalTradingService:
                         mode=profile.mode,
                         interval=profile.interval,
                         unavailable=True,
+                        provider_failure=failure,
                     )
                 )
                 if progress:
@@ -621,6 +649,7 @@ class TechnicalTradingService:
                     mode=profile.mode,
                     now=observed_now,
                 )
+                data_block_reason = block_reason
                 if vwma_yearly or shared_annual or strategy_id in EMA_PIVOT_SETUPS:
                     block_reason = "research_next_candle_execution_not_paper_enabled"
                 eligible = bool(
@@ -633,9 +662,34 @@ class TechnicalTradingService:
                 results.append(
                     {
                         "symbol": symbol,
+                        "data_source": (
+                            getattr(self.market_data, "last_provider", {}).get(symbol)
+                            if isinstance(
+                                getattr(self.market_data, "last_provider", None), dict
+                            )
+                            else None
+                        )
+                        or "configured_market_data_provider",
+                        **(
+                            {
+                                "_report_evidence": capture_report_evidence(
+                                    frame,
+                                    horizon=horizon
+                                    or (
+                                        "long_term"
+                                        if profile.mode == "positional"
+                                        else "short_term"
+                                    ),
+                                    now=observed_now,
+                                )
+                            }
+                            if include_report_evidence
+                            else {}
+                        ),
                         "mode": profile.mode,
                         "interval": profile.interval,
                         "bar_at": self._date_label(frame.index[-1]),
+                        "close": number(frame["close"].iloc[-1]),
                         "signal": signal["signal"],
                         "side": "SHORT"
                         if registered_strategy
@@ -655,10 +709,51 @@ class TechnicalTradingService:
                         "indicators": signal["indicators"],
                         "entry_state": signal.get("entry_state"),
                         "entry_plan": signal.get("entry_plan"),
+                        "signal_semantics": signal.get("signal_semantics"),
+                        **(
+                            {
+                                "exit_signal_close": number(frame["close"].iloc[-1]),
+                                "exit_order_type": "NEXT_CANDLE_OPEN",
+                                "exit_trigger_rule": signal.get("exit_trigger_rule")
+                                or signal.get("trigger"),
+                            }
+                            if signal["signal"] == "EXIT"
+                            else {}
+                        ),
                         "research_setup": vwma_yearly
                         or shared_annual
                         or strategy_id in EMA_PIVOT_SETUPS,
                         "fundamentals_used": False,
+                        "data_status": "STALE"
+                        if data_block_reason == "stale_candles"
+                        else "WARMING_UP"
+                        if signal["evidence"].get("native_indicator_warmup") is False
+                        else "READY",
+                        "data_code": "CANDLES_STALE"
+                        if data_block_reason == "stale_candles"
+                        else "DAILY_WARMUP_NOT_READY"
+                        if signal["evidence"].get("native_indicator_warmup") is False
+                        else None,
+                        "data_reason": (
+                            "Latest completed session is missing: expected "
+                            + latest_completed_session(observed_now).isoformat()
+                            + "; received "
+                            + self._date_label(frame.index[-1])
+                        )
+                        if data_block_reason == "stale_candles"
+                        else "More completed candles are required"
+                        if signal["evidence"].get("native_indicator_warmup") is False
+                        else None,
+                        "institutional_rating": scanner_rating(
+                            institutional.get(symbol),
+                            frame,
+                            horizon="long_term"
+                            if profile.mode == "positional"
+                            else "short_term",
+                            now=observed_now,
+                        )
+                        if profile.interval == "1d"
+                        else None,
                     }
                 )
             except Exception as exc:
@@ -706,7 +801,13 @@ class TechnicalTradingService:
             )
 
         paper_result: dict[str, Any]
-        if self.paper_auto_entry is None:
+        if not notify_paper:
+            paper_result = {
+                "status": "read_only_report",
+                "opened": [],
+                "broker_orders_allowed": False,
+            }
+        elif self.paper_auto_entry is None:
             paper_result = {
                 "status": "unavailable",
                 "opened": [],
@@ -725,10 +826,18 @@ class TechnicalTradingService:
                 now=now,
             )
 
+        from scanner.approved_strategies import VERSION as APPROVED_VERSION
+        from scanner.strategy_registry import REGISTRY_VERSION
+
+        for item in results:
+            item["exit_policy_version"] = APPROVED_VERSION if approved else None
+            item["registry_version"] = REGISTRY_VERSION
         return {
             "status": "completed",
             "run_id": run_id,
             "mode": profile.mode,
+            "registry_version": REGISTRY_VERSION,
+            "exit_policy_version": APPROVED_VERSION if approved else None,
             "strategy_id": strategy_id,
             "strategy_name": registered_strategy["name"]
             if registered_strategy

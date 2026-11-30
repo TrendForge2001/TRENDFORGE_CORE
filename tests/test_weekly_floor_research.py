@@ -216,8 +216,28 @@ def test_scanner_rejects_paper_execution_and_insufficient_weekly_history(technic
     scan = technical.scan(
         symbols=["EXAMPLE"], mode="positional", strategy_id=STRATEGY_ID, now=NOW
     )
-    assert scan["results"][0]["signal"] == "ERROR"
+    row = scan["results"][0]
+    assert row["signal"] == "ERROR"
+    assert row["data_code"] == "WEEKLY_WARMUP_NOT_READY"
+    assert row["consecutive_completed_weeks"] == row["completed_weekly_bars"]
+    assert 0 < row["completed_weekly_bars"] < row["required_completed_weeks"] == 100
     assert scan["error_symbols"] == 1
+
+
+def test_missing_week_is_reported_even_when_the_symbol_has_100_observed_weeks(
+    technical,
+):
+    history = example_history()
+    gap = (history.index >= "2026-07-06") & (history.index < "2026-07-13")
+    technical.market_data.frame = history.loc[~gap]
+    scan = technical.scan(
+        symbols=["EXAMPLE"], mode="positional", strategy_id=STRATEGY_ID, now=NOW
+    )
+    row = scan["results"][0]
+    assert row["signal"] == "ERROR"
+    assert row["data_code"] == "WEEKLY_HISTORY_GAPS"
+    assert row["retryable"] is True
+    assert row["completed_weekly_bars"] >= 100 > row["consecutive_completed_weeks"]
 
 
 def test_macd_confirmation_can_be_below_zero_and_sell_is_long_exit_only():
@@ -257,12 +277,40 @@ def test_weekly_hold_is_preserved_in_saved_scanner_report(technical):
     assert "existing long" in report["rows"][0]["signal_semantics"]
 
 
+def test_weekly_report_records_entry_timing_and_sell_trigger_separately(technical):
+    from services.research_report import build_report
+
+    def evidence(now):
+        result = technical.scan(
+            symbols=["EXAMPLE"], mode="positional", strategy_id=STRATEGY_ID, now=now
+        )
+        return build_report(result, kind="scan")["rows"][0]
+
+    buy = evidence(pd.Timestamp("2026-03-30T08:00:00+05:30"))
+    assert buy["signal"] == "BUY"
+    assert buy["entry_order_type"] == "NEXT_SESSION_OPEN"
+    assert buy["stop_is_resting_order"] is True
+    assert 0 < buy["stoploss"] < buy["entry"] < buy["target2"]
+
+    frame = example_history()
+    frame.loc[frame.index[-1], ["close", "high"]] = [250, 252]
+    technical.market_data.frame = frame
+    sell = evidence(NOW)
+    assert sell["signal"] == "SELL" and sell["side"] == "LONG"
+    assert sell["exit_signal_close"] == 250
+    assert sell["exit_trigger_level"] == sell["indicator_FLOOR_YEAR_R2"]
+    assert sell["exit_trigger_rule"] == "YEARLY_FLOOR_R2"
+    assert "exit_price" not in sell
+
+
 def test_long_term_dropdown_submits_new_weekly_strategy(monkeypatch):
     from tests.test_r726_ui_runtime_regressions import Client, button, page
 
     client = Client()
     app = page(monkeypatch, "technical_scanner.py", client)
     app.session_state["scanner_horizon"] = "Long Term"
+    app.run(timeout=15)
+    app.session_state["scanner_horizon_choice"] = "Long Term"
     app.run(timeout=15)
     widget = next(w for w in app.selectbox if w.label == "Research strategy")
     widget.select(get_strategy(STRATEGY_ID)["name"]).run(timeout=15)

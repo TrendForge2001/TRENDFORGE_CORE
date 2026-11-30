@@ -4,6 +4,7 @@ import base64
 import csv
 import hashlib
 import io
+import secrets
 import threading
 from copy import deepcopy
 
@@ -236,7 +237,23 @@ def test_scanner_report_is_labelled_evidence_and_never_executes_paper(technical)
             "run_id": kwargs["run_id"],
             "mode": kwargs["mode"],
             "strategy_id": kwargs["strategy_id"],
-            "results": [{"symbol": "TCS", "signal": "WAIT", "score": 0}],
+            "results": [
+                {
+                    "symbol": "TCS",
+                    "signal": "BUY",
+                    "score": 100,
+                    "entry": 105.2,
+                    "stoploss": 102.125,
+                    "target2": 118.5,
+                    "entry_plan": {
+                        "entry_trigger": 105.2,
+                        "entry_order_type": "NEXT_CANDLE_BREAKOUT",
+                        "stop_is_resting_order": False,
+                        "partial_target": 110.1,
+                        "second_target": 114.25,
+                    },
+                }
+            ],
         }
 
     technical.scan = scan
@@ -246,8 +263,92 @@ def test_scanner_report_is_labelled_evidence_and_never_executes_paper(technical)
         assert batch["status"] == "completed"
         assert batch["report"]["report_type"] == "scanner_indicator_snapshot"
         assert "exit_at" not in batch["report"]["columns"]
+        row = batch["report"]["rows"][0]
+        assert row["entry_trigger"] == 105.2
+        assert row["entry_order_type"] == "NEXT_CANDLE_BREAKOUT"
+        assert row["stop_is_resting_order"] is False
+        assert [row[key] for key in ("partial_target", "second_target", "target2")] == [
+            110.1,
+            114.25,
+            118.5,
+        ]
         assert calls[0]["execute_paper"] is False
         assert not technical.repository.latest()
+    finally:
+        manager.close(wait=True)
+
+
+def test_scan_recheck_recovers_only_failed_symbols_and_preserves_saved_report(
+    technical, monkeypatch
+):
+    admin = "research-test-admin-" * 3
+    monkeypatch.setenv("TRENDFORGE_ADMIN_API_KEY", admin)
+    calls = []
+
+    def scan(**kwargs):
+        calls.append(kwargs)
+        signals = {"TCS": "WAIT", "SBIN": "WAIT", "INFY": "WAIT"}
+        if len(calls) == 1:
+            signals.update(SBIN="ERROR", INFY="ERROR")
+        elif len(calls) == 2:
+            signals["INFY"] = "ERROR"
+        return {
+            "run_id": kwargs["run_id"],
+            "mode": kwargs["mode"],
+            "period": kwargs["period"],
+            "strategy_id": kwargs["strategy_id"],
+            "results": [
+                {"symbol": symbol, "signal": signals[symbol], "score": 0}
+                for symbol in kwargs["symbols"]
+            ],
+        }
+
+    monkeypatch.setattr(technical, "scan", scan)
+    manager = ResearchBatchManager(technical, import_history=False, isolated=False)
+    app = FastAPI()
+    app.include_router(
+        research_reports_router(
+            app, lambda: technical, manager_factory=lambda _: manager
+        )
+    )
+    try:
+        original = finish(
+            manager, manager.submit("scan", request(symbols=["TCS", "SBIN", "INFY"]))
+        )
+        scan_path = f"/reports/batches/{original['batch_id']}"
+        with (
+            TestClient(app) as anonymous,
+            TestClient(app, headers={"X-TrendForge-Admin-Key": admin}) as client,
+        ):
+            assert anonymous.post(f"{scan_path}/retry-errors").status_code == 401
+            recheck = client.post(f"{scan_path}/retry-errors")
+            assert recheck.status_code == 202
+            assert recheck.json()["requested_symbols"] == 2
+            finish(manager, recheck.json())
+            assert calls[1]["symbols"] == ["SBIN", "INFY"]
+            assert calls[1]["period"] == calls[0]["period"]
+            assert calls[1]["now"].isoformat() == original["started_at"]
+            assert calls[1]["execute_paper"] is False
+
+            recheck = client.post(f"{scan_path}/retry-errors")
+            assert recheck.status_code == 202
+            assert recheck.json()["requested_symbols"] == 1
+            finish(manager, recheck.json())
+            assert calls[2]["symbols"] == ["INFY"]
+            updated = client.get(f"{scan_path}/workbench").json()
+            assert updated["scan_recheck"]["batch_id"] == recheck.json()["batch_id"]
+            assert {
+                row["symbol"]: row["signal"] for row in updated["scan_recheck"]["rows"]
+            } == {
+                "SBIN": "WAIT",
+                "INFY": "WAIT",
+            }
+            assert client.post(f"{scan_path}/retry-errors").status_code == 422
+            assert client.get(scan_path).json() == original
+            summary = client.get("/reports/summary").json()
+            assert (
+                summary["latest_completed"]["scan"]["batch_id"] == original["batch_id"]
+            )
     finally:
         manager.close(wait=True)
 
@@ -281,6 +382,8 @@ def test_reports_api_requires_admin_validates_scope_and_downloads_generated_csv(
     technical, monkeypatch
 ):
     monkeypatch.setenv("TRENDFORGE_ADMIN_API_KEY", "research-test-admin-" * 3)
+    export_password = secrets.token_urlsafe(32)
+    monkeypatch.setenv("TRENDFORGE_EXCEL_PASSWORD", export_password)
     app = FastAPI()
     app.include_router(research_reports_router(app, lambda: technical))
     headers = {"X-TrendForge-Admin-Key": "research-test-admin-" * 3}
@@ -328,9 +431,14 @@ def test_reports_api_requires_admin_validates_scope_and_downloads_generated_csv(
             "/reports/batches/" + batch_id + "/report.xlsx", headers=headers
         )
         assert excel_response.status_code == 200
-        assert excel_response.content == base64.b64decode(
-            detail["report"]["xlsx_base64"]
-        )
+        import msoffcrypto
+
+        office = msoffcrypto.OfficeFile(io.BytesIO(excel_response.content))
+        assert office.is_encrypted()
+        office.load_key(password=export_password)
+        decoded = io.BytesIO()
+        office.decrypt(decoded)
+        assert decoded.getvalue() == base64.b64decode(detail["report"]["xlsx_base64"])
         assert (
             "report"
             not in client.get("/reports/batches", headers=headers).json()["batches"][0]

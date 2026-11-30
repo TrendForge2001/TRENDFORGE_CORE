@@ -15,6 +15,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from io import BytesIO
 from zipfile import BadZipFile, ZipFile
+from zoneinfo import ZoneInfo
 
 from openpyxl import load_workbook
 from openpyxl.styles import Font, PatternFill
@@ -85,10 +86,16 @@ def _sheet_rows(sheet, headers):
     ]
 
 
-def calculate_signals(rows, symbol_map=None, *, metric="quantity", stock_names=()):
+def calculate_signals(
+    rows, symbol_map=None, *, metric="quantity", stock_names=(), as_of=None
+):
     """One period, side means of actual flows; never derive trades from holdings."""
     if metric not in {"quantity", "value"}:
         raise ValueError("Choose actual quantity or actual INR value.")
+    if as_of is None:
+        as_of = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+    if type(as_of) is not date:
+        raise ValueError("Trade comparison cutoff must be a date")
     grouped = defaultdict(list)
     names = {}
     for name in stock_names:
@@ -114,7 +121,7 @@ def calculate_signals(rows, symbol_map=None, *, metric="quantity", stock_names=(
             raise ValueError(
                 "Trade periods require YYYY-MM-DD start and end dates."
             ) from None
-        if first > last or last > date.today():
+        if first > last or last > as_of:
             raise ValueError(
                 "Trade periods must be ordered and cannot end in the future."
             )
@@ -317,7 +324,7 @@ def read_portfolio(
         book.close()
 
 
-def workbook_bytes(snapshot):
+def workbook_bytes(snapshot, *, public_sources=None):
     """Export recalculated values with provenance; neutralize Excel formulas."""
     from openpyxl import Workbook
 
@@ -348,6 +355,101 @@ def workbook_bytes(snapshot):
         return sheet
 
     write("BIG SHARK", [INVESTOR_HEADERS, *snapshot["investor_rows"]])
+    from services.institutional_stock_rating import HORIZONS, POLICY, view
+
+    fields = (
+        "stock",
+        "symbol",
+        "rating_horizon",
+        "stock_rating",
+        "rating_score",
+        "institutional_score",
+        "technical_score",
+        "rating_reason",
+        "data_coverage",
+        "disclosure_time",
+        "period_end",
+        "first_seen_at",
+    )
+    ratings = [
+        row
+        for horizon in HORIZONS
+        for row in view(snapshot, horizon=horizon)["signals"]
+    ]
+    write(
+        "STOCK RATINGS",
+        [list(fields), *[[row.get(key) for key in fields] for row in ratings]],
+    )
+    write(
+        "RATING METHOD",
+        [
+            ["Field", "Value"],
+            *[
+                [key, json.dumps(value) if isinstance(value, dict) else value]
+                for key, value in POLICY.items()
+            ],
+        ],
+    )
+    if public_sources:
+        holdings = public_sources.get("holdings", {})
+        fields = (
+            "stock_name",
+            "investor_name",
+            "quantity_held",
+            "holding_percent",
+            "reported_action",
+            "reported_change",
+            "holding_value_cr",
+            "reporting_period",
+            "first_seen_at",
+            "source_url",
+        )
+        write(
+            "PUBLIC HOLDINGS",
+            [
+                list(fields),
+                *[
+                    [row.get(field) for field in fields]
+                    for row in holdings.get("rows", [])
+                ],
+            ],
+        )
+        investor_fields = (
+            "category",
+            "investor_name",
+            "company_holdings",
+            "networth_cr",
+            "url",
+        )
+        write(
+            "PUBLIC INVESTORS",
+            [
+                list(investor_fields),
+                *[
+                    [row.get(field) for field in investor_fields]
+                    for row in holdings.get("investors", [])
+                ],
+            ],
+        )
+        write(
+            "PUBLIC SOURCE STATUS",
+            [
+                ["Field", "Value"],
+                ["Last attempt", public_sources.get("checked_at")],
+                ["Status", public_sources.get("status")],
+                ["Holdings quarter", holdings.get("reporting_period")],
+                ["Quarter status", holdings.get("period_status")],
+                ["Holdings coverage", holdings.get("coverage")],
+                ["Holdings fetched at", holdings.get("fetched_at")],
+                ["Actual-trade source", public_sources.get("trades", {}).get("source")],
+                [
+                    "Reported trades coverage",
+                    public_sources.get("trades", {}).get("coverage"),
+                ],
+                ["Source failures", json.dumps(public_sources.get("failures", {}))],
+                ["Holdings are actual trades", "NO"],
+            ],
+        )
     # Disclosure-only aggregates must not become an attested complete trade ledger
     # when this workbook is reimported. Keep the original individual records.
     flow_rows = (
@@ -554,19 +656,26 @@ def workbook_bytes(snapshot):
 
 
 def bootstrap_from_environment(repository):
-    """Optional private seed, deduplicated by digest, never logged or committed."""
+    """Fill an empty owner workspace once; never replace a later owner import."""
     import base64
     import os
 
     value = os.getenv("TRENDFORGE_BIG_SHARK_WORKBOOK_B64", "")
     if not value:
         return
-    if len(value) > MAX_WORKBOOK_BYTES * 2:
-        raise ValueError("Private portfolio seed is too large.")
-    snapshot = read_portfolio(base64.b64decode(value, validate=True))
     with _BOOTSTRAP_LOCK:
-        if not repository.has_source(snapshot["source_sha256"]):
-            repository.save(snapshot)
+        if repository.latest() is not None:
+            return
+        if len(value) > MAX_WORKBOOK_BYTES * 2:
+            raise ValueError("Private portfolio seed is too large.")
+        snapshot = read_portfolio(base64.b64decode(value, validate=True))
+        from database.repositories.big_shark_repository import BigSharkSnapshotConflict
+
+        try:
+            repository.save(snapshot, expected_absent=True)
+        except BigSharkSnapshotConflict:
+            # An owner import while the workbook was being read takes precedence.
+            return
 
 
 def serialise(snapshot):

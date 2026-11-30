@@ -23,7 +23,10 @@ def strategy_choices(mode: str) -> dict[str, str | None]:
 def default_legacy_strategy(mode: str) -> str:
     """Preserve existing backend defaults independently of new UI choices."""
     strategy_profile(mode)
-    return list_strategies(mode=mode)[0]["strategy_id"]
+    rows = list_strategies(mode=mode)
+    if not rows:
+        raise ValueError("This scanner timeframe is paused")
+    return rows[0]["strategy_id"]
 
 
 def validate_workspace_strategy(mode: str, strategy_id: str | None) -> dict | None:
@@ -40,6 +43,9 @@ def validate_workspace_strategy(mode: str, strategy_id: str | None) -> dict | No
         ) from None
     if mode not in definition["modes"]:
         raise ValueError("Choose a supported scanner strategy for this timeframe")
+    from scanner.strategy_scope import require_entry_scope
+
+    require_entry_scope(strategy_id, mode=mode)
     return definition
 
 
@@ -80,6 +86,8 @@ def workspace_signal(
         "risk": result["risk"],
         "entry_plan": result.get("entry_plan"),
         "entry_state": result.get("entry_state"),
+        "exit_trigger_rule": result.get("exit_trigger_rule"),
+        "signal_semantics": result.get("signal_semantics"),
         "evidence": result["checks"],
         "indicators": {
             **{

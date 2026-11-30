@@ -17,7 +17,8 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 from api.admin_auth import require_admin_api_key
-from api.public_health import public_health
+from core.security_headers import SecurityHeaders
+from api.upload_limits import check_workbook_size
 from api.scanner_error_boundary import install_api_error_boundary
 from api.production_runtime import production_runtime_enabled, secure_application
 from api.scheduler_auth import (
@@ -1288,9 +1289,14 @@ def create_app(
                 admission_policy_getter=current_paper_auto_entry_service,
             ),
         )
+        from services.big_shark_source_scheduler import (
+            start_public_source_scheduler, stop_public_source_scheduler,
+        )
+        institutional_sources = start_public_source_scheduler()
         try:
             yield
         finally:
+            await stop_public_source_scheduler(institutional_sources)
             await stop_session_probe(paper_operator)
             await stop_session_probe(validation_recovery)
             await stop_session_probe(session_probe)
@@ -1409,10 +1415,9 @@ def create_app(
     @app.get("/health")
     def health(details: bool = False) -> dict[str, Any]:
         try:
-            report = current_application().health()
             if getattr(app.state, "trendforge_production_runtime", False) and not details:
-                return public_health(report)
-            return report
+                return {"status": "ok"}
+            return current_application().health()
         except Exception as exc:
             public_failure = (
                 getattr(app.state, "trendforge_production_runtime", False) and not details
@@ -2939,7 +2944,13 @@ def create_app(
             if request.mode == "positional" and not request.strategy_id:
                 raise TechnicalTradingValidationError("Select an explicit positional research scanner")
             parameters = request.model_dump()
-            parameters["strategy_id"] = parameters.get("strategy_id") or default_legacy_strategy(request.mode)
+            try:
+                parameters["strategy_id"] = parameters.get("strategy_id") or default_legacy_strategy(request.mode)
+                from scanner.strategy_scope import PAUSED_HORIZONS
+                if request.mode in PAUSED_HORIZONS:
+                    raise ValueError("This scanner timeframe is paused")
+            except ValueError as exc:
+                raise TechnicalTradingValidationError(str(exc)) from exc
             return service.scan(**parameters)
         except TechnicalTradingValidationError as exc:
             raise HTTPException(
@@ -2967,7 +2978,13 @@ def create_app(
             if request.mode == "positional" and not request.strategy_id:
                 raise TechnicalTradingValidationError("Select an explicit positional research scanner")
             parameters = request.model_dump()
-            parameters["strategy_id"] = parameters.get("strategy_id") or default_legacy_strategy(request.mode)
+            try:
+                parameters["strategy_id"] = parameters.get("strategy_id") or default_legacy_strategy(request.mode)
+                from scanner.strategy_scope import PAUSED_HORIZONS
+                if request.mode in PAUSED_HORIZONS:
+                    raise ValueError("This scanner timeframe is paused")
+            except ValueError as exc:
+                raise TechnicalTradingValidationError(str(exc)) from exc
             return service.backtest(**parameters)
         except TechnicalTradingValidationError as exc:
             raise HTTPException(
@@ -3347,7 +3364,7 @@ def create_app(
             raise HTTPException(status_code=500, detail=str(exc)) from exc
 
     @app.post("/fundamentals/upload")
-    async def upload_fundamentals(
+    def upload_fundamentals(
         file: UploadFile = File(...),
         source: str = Form(default="manual_upload"),
         symbol_column: str | None = Form(default=None),
@@ -3363,13 +3380,14 @@ def create_app(
                 detail="Fundamentals upload must be CSV, XLSX or XLSM",
             )
 
-        payload = await file.read(MAX_FUNDAMENTAL_UPLOAD_BYTES + 1)
+        payload = file.file.read(MAX_FUNDAMENTAL_UPLOAD_BYTES + 1)
         if len(payload) > MAX_FUNDAMENTAL_UPLOAD_BYTES:
             raise HTTPException(
                 status_code=413,
                 detail="Fundamentals upload exceeds 10 MB",
             )
 
+        check_workbook_size(payload, suffix)
         temporary_path: Path | None = None
         try:
             with tempfile.NamedTemporaryFile(
@@ -3468,7 +3486,7 @@ def create_app(
         return result
 
     @app.post("/fundamentals/bulk/upload")
-    async def upload_fundamental_bulk(
+    def upload_fundamental_bulk(
         file: UploadFile = File(...),
         run_id: str | None = Form(default=None),
         stage_size: int = Form(default=25),
@@ -3485,7 +3503,7 @@ def create_app(
                 detail="Bulk fundamentals upload must be CSV, XLSX or XLSM",
             )
 
-        payload = await file.read(MAX_FUNDAMENTAL_UPLOAD_BYTES + 1)
+        payload = file.file.read(MAX_FUNDAMENTAL_UPLOAD_BYTES + 1)
         if len(payload) > MAX_FUNDAMENTAL_UPLOAD_BYTES:
             raise HTTPException(
                 status_code=413,
@@ -3499,6 +3517,7 @@ def create_app(
                 detail="Fundamental bulk ingestion service is unavailable",
             )
 
+        check_workbook_size(payload, suffix)
         temporary_path: Path | None = None
         try:
             with tempfile.NamedTemporaryFile(
@@ -3561,7 +3580,7 @@ def create_app(
             raise HTTPException(status_code=500, detail=str(exc)) from exc
 
     @app.post("/fundamentals/completion/upload")
-    async def upload_fundamental_completion(
+    def upload_fundamental_completion(
         file: UploadFile = File(...),
         apply: bool = Form(default=False),
         source: str | None = Form(default=None),
@@ -3576,13 +3595,14 @@ def create_app(
                 detail="Completion upload must be CSV, XLSX or XLSM",
             )
 
-        payload = await file.read(MAX_FUNDAMENTAL_UPLOAD_BYTES + 1)
+        payload = file.file.read(MAX_FUNDAMENTAL_UPLOAD_BYTES + 1)
         if len(payload) > MAX_FUNDAMENTAL_UPLOAD_BYTES:
             raise HTTPException(
                 status_code=413,
                 detail="Completion upload exceeds 10 MB",
             )
 
+        check_workbook_size(payload, suffix)
         temporary_path: Path | None = None
         try:
             with tempfile.NamedTemporaryFile(
@@ -5399,16 +5419,23 @@ def create_app(
     app.include_router(portfolio_backtest_router(current_technical_trading_service))
     from api.research_reports_router import research_reports_router
     app.include_router(research_reports_router(app, current_technical_trading_service))
+    from api.stock_report_router import stock_report_router
+    app.include_router(stock_report_router(
+        current_technical_trading_service,
+        news_getter=lambda: current_application().news_provider(),
+        quote_getter=lambda: current_application().providers._default_kite(),
+    ))
+    from api.workbench_router import workbench_router
+    app.include_router(workbench_router(current_technical_trading_service))
 
-    if production_runtime_enabled():
+    if production_runtime_enabled() or os.getenv("TRENDFORGE_API_AUTH_REQUIRED", "true").lower() != "false":
         secure_application(app)
+    app.add_middleware(SecurityHeaders)
     install_api_error_boundary(app)
     return app
 
 
 app = create_app()
-if production_runtime_enabled():
-    secure_application(app)
 
 if str(os.getenv("TRENDFORGE_UNIFIED_UI_ENABLED") or "").strip().lower() in {
     "1",
@@ -5417,7 +5444,7 @@ if str(os.getenv("TRENDFORGE_UNIFIED_UI_ENABLED") or "").strip().lower() in {
     "on",
 }:
     from core.unified_render import build_unified_app
-    app = build_unified_app(app)
+    app = build_unified_app(app, serve_workbench=True)
 
 __all__ = [
     "app",

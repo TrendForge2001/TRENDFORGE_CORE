@@ -117,11 +117,24 @@ class ResearchBatchRepository:
         )
         return cursor.rowcount == 1
 
-    def latest(self, kind=None, limit=50, offset=0, *, completed_only=False):
+    def latest(
+        self,
+        kind=None,
+        limit=50,
+        offset=0,
+        *,
+        completed_only=False,
+        stock_list=None,
+        primary_only=False,
+    ):
         fields = (
             "batch_id,kind,status,horizon,strategy_id,stock_list,requested_symbols,"
             "completed_symbols,phase,created_at,started_at,finished_at,error_code"
-            ",updated_at,phase_completed,phase_total"
+            ",updated_at,phase_completed,phase_total,"
+            "json_extract(request_json,'$.scan_retry_of') AS scan_retry_of,"
+            "json_extract(diagnostic_json,'$.reason') AS failure_reason,"
+            "json_extract(diagnostic_json,'$.child_error_code') AS child_error_code,"
+            "json_extract(diagnostic_json,'$.child_batch_id') AS child_batch_id"
         )
         conditions, params = [], []
         if kind is not None:
@@ -129,13 +142,44 @@ class ResearchBatchRepository:
             params.append(kind)
         if completed_only:
             conditions.append("status='completed'")
+        if stock_list is not None:
+            conditions.append("stock_list=?")
+            params.append(stock_list)
+        if primary_only:
+            conditions.append("batch_id NOT GLOB '*-p[0-9][0-9][0-9]'")
+            conditions.append("json_extract(request_json,'$.scan_retry_of') IS NULL")
         where = " WHERE " + " AND ".join(conditions) if conditions else ""
         rows = self.db.fetchall(
-            f"SELECT {fields} FROM research_batches{where} "
+            f"SELECT {fields} FROM research_batches{where} "  # nosec B608: fixed SQL fragments
             "ORDER BY created_at DESC LIMIT ? OFFSET ?",
             (*params, limit, offset),
         )
         return [dict(row) for row in rows]
+
+    def active_scan_retry(self, source_id):
+        row = self.db.fetchone(
+            "SELECT batch_id FROM research_batches WHERE kind='scan' "
+            "AND status IN ('queued','running') "
+            "AND json_extract(request_json,'$.scan_retry_of')=? "
+            "AND json_extract(request_json,'$.parent_batch_id') IS NULL "
+            "ORDER BY created_at DESC,batch_id DESC LIMIT 1",
+            (source_id,),
+        )
+        return self.get(row["batch_id"]) if row else None
+
+    def completed_scan_retries(self, source_id):
+        rows = self.db.fetchall(
+            "SELECT batch_id FROM research_batches WHERE kind='scan' "
+            "AND status='completed' AND report_json IS NOT NULL "
+            "AND json_extract(request_json,'$.scan_retry_of')=? "
+            "AND json_extract(request_json,'$.parent_batch_id') IS NULL "
+            "ORDER BY created_at,batch_id",
+            (source_id,),
+        )
+        for row in rows:
+            batch = self.get(row["batch_id"])
+            if batch is not None:
+                yield batch
 
     def get(self, batch_id):
         row = self.db.fetchone(

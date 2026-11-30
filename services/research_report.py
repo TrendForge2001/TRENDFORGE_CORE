@@ -75,15 +75,19 @@ def build_report(result, *, kind, horizon=None, stock_list=None, historical=Fals
             position = positions[(row["symbol"], row["entry_at"])]
             row.update(
                 entry_signal_at=position.get("entry_signal_at"),
-                initial_stoploss=position.get(
-                    "initial_stoploss", position.get("stoploss")
-                ),
+                initial_stoploss=position.get("initial_stoploss")
+                or position.get("initial_stop")
+                or position.get("stoploss"),
+                initial_stop_basis="initial"
+                if position.get("initial_stoploss") or position.get("initial_stop")
+                else "unverified_legacy_stop",
                 partial_target=position.get("partial_target"),
                 gross_pnl=row["net_pnl"] + row["transaction_costs"],
             )
         columns = list(frame.columns) + [
             "entry_signal_at",
             "initial_stoploss",
+            "initial_stop_basis",
             "partial_target",
             "gross_pnl",
         ]
@@ -108,11 +112,23 @@ def build_report(result, *, kind, horizon=None, stock_list=None, historical=Fals
         "registry_version": result.get(
             "registry_version", "unrecorded" if historical else REGISTRY_VERSION
         ),
+        "exit_policy_version": result.get("exit_policy_version")
+        or (result.get("parameters") or {}).get("exit_policy_version")
+        or (result.get("parameters") or {}).get("strategy_version")
+        or "unrecorded",
         "report_type": report_type,
     }
     for row in rows:
         row.update(provenance)
-    columns += list(provenance)
+    if kind == "scan":
+        from services.evaluation_diagnostics import diagnostics
+
+        for row in rows:
+            row["evaluation_diagnostics"] = json.dumps(
+                diagnostics(row), allow_nan=False
+            )
+        columns += ["evaluation_diagnostics"]
+    columns = list(dict.fromkeys([*columns, *provenance]))
     content = csv_report(rows, columns)
     report = {
         "schema_version": 2,
@@ -142,6 +158,12 @@ def build_report(result, *, kind, horizon=None, stock_list=None, historical=Fals
         else {},
     }
     extra_tables = {}
+    if kind == "backtest":
+        report["equity_curve"] = [
+            {"date": point["date"], "equity": point["equity"]}
+            for point in result.get("equity_curve", [])
+        ]
+        report["trade_interval"] = result.get("interval")
     if result.get("comparisons"):
         from services.weekly_comparison_report import comparison_tables
 

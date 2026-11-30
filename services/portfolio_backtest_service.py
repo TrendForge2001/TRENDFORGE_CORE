@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from uuid import uuid4
 
@@ -40,10 +41,15 @@ class PortfolioBacktestService:
         short_borrow_available=False,
         progress=None,
         simulation_progress=None,
+        alignment_progress=None,
         report_horizon=None,
         report_stock_list=None,
         max_candle_rows=None,
         weekly_comparison=False,
+        initial_capital=None,
+        risk_fraction=None,
+        max_positions=None,
+        move_stop_after_partial=None,
     ) -> dict:
         from scanner.annual_exit_policy import AFFECTED
         from scanner.approved_strategies import (
@@ -58,6 +64,20 @@ class PortfolioBacktestService:
         from scanner.weekly_floor import STRATEGY_ID as WEEKLY_FLOOR_ID
 
         approved = active(strategy_id)
+        overrides = {
+            key: value
+            for key, value in {
+                "initial_capital": initial_capital,
+                "risk_fraction": risk_fraction,
+                "max_positions": max_positions,
+                "move_stop_after_partial": move_stop_after_partial,
+            }.items()
+            if value is not None
+        }
+        if overrides and not approved:
+            raise TechnicalTradingValidationError(
+                "Account overrides require an approved horizon strategy"
+            )
         execution_cutoff = None
         if approved:
             from scanner.weekly_floor import local_now
@@ -125,14 +145,19 @@ class PortfolioBacktestService:
         begin = getattr(service.market_data, "begin_observation", None)
         if callable(begin):
             begin()
+        from backtest.disk_indicator_rows import DiskIndicatorRows
+
+        scratch = os.getenv("TRENDFORGE_RESEARCH_SCRATCH_DIR")
+        replay = DiskIndicatorRows(scratch) if approved and scratch else None
+        fetch_size = 1 if replay else SCAN_BATCH_SIZE
         enriched = {}
         observed_rows = 0
         unavailable = []
-        for offset in range(0, len(requested), SCAN_BATCH_SIZE):
+        for offset in range(0, len(requested), fetch_size):
             if progress:
                 progress("history", offset)
             batch, _failures = service.market_data.batch_candles_with_errors(
-                requested[offset : offset + SCAN_BATCH_SIZE],
+                requested[offset : offset + fetch_size],
                 period=f"{fetch_days(local_now(now), period, profile.interval)}d"
                 if approved
                 else "5y"
@@ -142,10 +167,8 @@ class PortfolioBacktestService:
             )
             batch = dict(batch)
             if progress:
-                progress("history", min(offset + SCAN_BATCH_SIZE, len(requested)))
-            for step, symbol in enumerate(
-                requested[offset : offset + SCAN_BATCH_SIZE], 1
-            ):
+                progress("history", min(offset + fetch_size, len(requested)))
+            for step, symbol in enumerate(requested[offset : offset + fetch_size], 1):
                 try:
                     raw = batch.pop(symbol, None)
                     if raw is None:
@@ -254,6 +277,10 @@ class PortfolioBacktestService:
                             raise ValueError("Insufficient observed execution history")
                         frame = frame.iloc[max(0, first - 2) :]
                     frame = frame[[key for key in frame if key in required]].copy()
+                    if replay:
+                        frame = SharedPortfolioEngine.align({symbol: frame})[symbol]
+                        replay.stage(symbol, frame)
+                        frame = frame[["open", "high", "low", "close", "volume"]].copy()
                     enriched[symbol] = frame
                 except (ValueError, TypeError, KeyError):
                     unavailable.append(
@@ -265,6 +292,8 @@ class PortfolioBacktestService:
                 if progress:
                     progress("indicators", offset + step)
         try:
+            if alignment_progress:
+                alignment_progress()
             aligned, alignment = align_history(enriched)
             alignment["excluded_symbols"].extend(unavailable)
             if progress:
@@ -284,8 +313,13 @@ class PortfolioBacktestService:
                 tick_size=tick_size,
                 short_borrow_available=short_borrow_available,
                 progress=simulation_progress,
+                **({"disk_rows": replay} if replay else {}),
                 **(
-                    {"horizon": report_horizon, "evaluation_start": execution_cutoff}
+                    {
+                        "horizon": report_horizon,
+                        "evaluation_start": execution_cutoff,
+                        **overrides,
+                    }
                     if approved
                     else {}
                 ),
@@ -461,8 +495,13 @@ class PortfolioBacktestService:
                     "exit_confirmation_interval": profile.interval,
                     "risk_fraction": 0.005,
                     "risk_basis": "conditional_reference_unless_explicit_hard_stop",
-                    "loss_control_profile": result["metrics"].get("loss_control_profile"),
+                    "loss_control_profile": result["metrics"].get(
+                        "loss_control_profile"
+                    ),
                     "loss_control_scope": "independent_research_backtest",
+                    "effective_research_risk_fraction": result["metrics"].get(
+                        "effective_research_risk_fraction"
+                    ),
                     "partial_exits": approved_context.horizon
                     in {"medium_term", "long_term"},
                     "square_off_ist": "15:00" if mode == "intraday" else None,
@@ -481,11 +520,19 @@ class PortfolioBacktestService:
 
         if progress:
             progress("report", len(requested))
+        result["parameters"].update(overrides)
+        if overrides:
+            from scanner.strategy_registry import REGISTRY_VERSION
+
+            result["registry_version"] = REGISTRY_VERSION
+        if initial_capital is not None:
+            result["parameters"]["deployment_limit"] = initial_capital
         result["report"] = build_report(
             result,
             kind="backtest",
             horizon=report_horizon,
             stock_list=report_stock_list,
+            historical=bool(overrides),
         )
         service.repository.save(
             {

@@ -1,5 +1,7 @@
 """PC paper workspace: live status plus separate supervised-entry controls."""
 
+import re
+
 import streamlit as st
 
 from core.deployment_role import cloud_read_only, on_render
@@ -9,17 +11,29 @@ from webapp.runtime import admin_key_configured, api_client
 from webapp.ui import page_header, render_api_error
 
 page_header(
-    "Live Paper Trading",
-    "Simulated positions, saved-strategy automation, and strategy P&L statements.",
+    "Paper Trading",
+    "Open positions, closed trade reports and strategy readiness.",
     kicker="04 / Paper Trading",
 )
 client = api_client(timeout=30)
+requested_symbol = st.query_params.get("review_symbol", "")
+if (
+    re.fullmatch(r"[A-Z0-9][A-Z0-9&._-]{0,29}", requested_symbol)
+    and ".." not in requested_symbol
+):
+    st.session_state["tf_paper_order_symbol"] = requested_symbol
+    st.session_state["tf_stock_report_review_notice"] = requested_symbol
+    del st.query_params["review_symbol"]
+if report_symbol := st.session_state.pop("tf_stock_report_review_notice", None):
+    st.info(
+        f"Reviewing {report_symbol} from its research report. Enter current prices "
+        "and pass paper readiness and risk checks before submitting."
+    )
 if on_render() and not cloud_read_only():
     st.info(
-        "Render paper execution: this server keeps the paper ledger and monitors positions. "
-        "You can use this authenticated page from mobile. Confirm the PC executor is stopped "
-        "before pressing Start. This cloud book does not import the PC's positions. "
-        "Automation starts OFF after server restarts; real broker orders remain disabled."
+        "Render paper execution monitors this server's book. Confirm the PC "
+        "executor is stopped before Start. Entries reset OFF after a server "
+        "restart; broker orders stay locked."
     )
 if cloud_read_only():
     st.info(

@@ -13,6 +13,7 @@ from scanner.portfolio_policy import (
     CASH_RESERVE,
     DEPLOYMENT_LIMIT,
     MAX_POSITIONS,
+    number,
 )
 from scanner.weekly_floor import (
     STRATEGY_ID,
@@ -22,6 +23,8 @@ from scanner.weekly_floor import (
     weekly_indicators,
     weekly_signal,
 )
+from services.scanner_data_health import detail
+from services.stock_report_evidence import capture as capture_report_evidence
 
 
 class WeeklyFloorResearch:
@@ -58,12 +61,22 @@ class WeeklyFloorResearch:
         for offset in range(0, len(requested), SCAN_BATCH_SIZE):
             chunk = requested[offset : offset + SCAN_BATCH_SIZE]
             chunk_observed = 0
-            raw, _ = self.technical.market_data.batch_candles_with_errors(
-                chunk, period="5y", interval="1d"
+            from services.candle_batches import fetch_candle_batch
+            from services.scanner_data_health import DataNotReady, provider_detail
+
+            raw, fetch_failures = fetch_candle_batch(
+                self.technical.market_data, chunk, period="5y", interval="1d"
             )
             for symbol in chunk:
+                daily_bars = 0
+                completed_weeks, consecutive_weeks = None, None
                 try:
+                    if raw.get(symbol) is None:
+                        raise DataNotReady(
+                            provider_detail(fetch_failures.get(symbol))["data_code"]
+                        )
                     daily = daily_history(raw.get(symbol), now=now)
+                    daily_bars = len(daily)
                     observed += len(daily)
                     chunk_observed += len(daily)
                     from services.research_capacity import CLOUD_BATCH_CANDLE_ROWS
@@ -81,7 +94,18 @@ class WeeklyFloorResearch:
                             "Observed history exceeds the worker candle budget"
                         )
                     weeks, pivots = weekly_indicators(daily, now=now)
+                    completed_weeks = len(weeks)
+                    consecutive_weeks = int(weeks["WEEKLY_WARMUP"].iloc[-1])
                     if require_latest:
+                        if consecutive_weeks < 100:
+                            span = (weeks.index[-1] - weeks.index[0]).days // 7 + 1
+                            raise DataNotReady(
+                                "WEEKLY_HISTORY_GAPS"
+                                if span >= 100
+                                else "WEEKLY_WARMUP_NOT_READY"
+                            )
+                        if not pivots.get(local_now(now).year):
+                            raise DataNotReady("ANNUAL_REFERENCE_MISSING")
                         weekly_signal(
                             weeks.iloc[-1], pivots=pivots.get(local_now(now).year, {})
                         )
@@ -117,14 +141,21 @@ class WeeklyFloorResearch:
                             ),
                         }
                     )
-                except (ValueError, TypeError, KeyError):
+                except (ValueError, TypeError, KeyError) as exc:
+                    diagnosis = (
+                        exc.public
+                        if isinstance(exc, DataNotReady)
+                        else detail("CANDLE_HISTORY_INVALID")
+                    )
                     errors.append(
                         {
                             "symbol": symbol,
-                            "reason": (
-                                "Need valid daily history, 100 completed weeks "
-                                "and complete previous-year Floor pivots"
-                            ),
+                            "reason": diagnosis["data_reason"],
+                            **diagnosis,
+                            "observed_daily_bars": daily_bars,
+                            "completed_weekly_bars": completed_weeks,
+                            "consecutive_completed_weeks": consecutive_weeks,
+                            "required_completed_weeks": 100,
                         }
                     )
                 if progress:
@@ -193,6 +224,7 @@ class WeeklyFloorResearch:
         now=None,
         progress=None,
         tick_size=0.05,
+        include_report_evidence=False,
         **_kwargs,
     ):
         if execute_paper:
@@ -211,6 +243,7 @@ class WeeklyFloorResearch:
                     top_n=len(chunk),
                     now=now,
                     tick_size=tick_size,
+                    include_report_evidence=include_report_evidence,
                     progress=(
                         lambda phase, done, base=offset: progress(phase, base + done)
                     )
@@ -239,6 +272,9 @@ class WeeklyFloorResearch:
             symbols, mode, period, now, progress, None
         )
         rows = []
+        from services.institutional_stock_rating import load_snapshot, scanner_rating
+
+        institutional = load_snapshot(self.technical)
         for symbol in frames:
             if local_now(now) - weeks[symbol].index[-1] > pd.Timedelta(days=10):
                 errors.append(
@@ -246,6 +282,7 @@ class WeeklyFloorResearch:
                         "symbol": symbol,
                         "reason": "Completed weekly candle is stale",
                         "error_code": "WEEKLY_HISTORY_STALE",
+                        **detail("CANDLES_STALE"),
                     }
                 )
                 continue
@@ -260,7 +297,23 @@ class WeeklyFloorResearch:
                     "side": "LONG",
                     "mode": mode,
                     "interval": "1wk",
+                    "institutional_rating": scanner_rating(
+                        institutional.get(symbol),
+                        frames[symbol],
+                        horizon="long_term",
+                        now=local_now(now),
+                    ),
+                    **(
+                        {
+                            "_report_evidence": capture_report_evidence(
+                                frames[symbol], horizon="long_term", now=local_now(now)
+                            )
+                        }
+                        if include_report_evidence
+                        else {}
+                    ),
                     "bar_at": weeks[symbol].index[-1].isoformat(),
+                    "close": number(weeks[symbol]["close"].iloc[-1]),
                     "signal": signal["signal"],
                     "score": signal["score"],
                     "confidence": signal["score"],
@@ -270,7 +323,26 @@ class WeeklyFloorResearch:
                     "execution_eligible": False,
                     "execution_blocked_reason": "weekly_research_only_no_orders",
                     "signal_semantics": signal["signal_semantics"],
+                    **(
+                        {
+                            "entry_order_type": "NEXT_SESSION_OPEN",
+                            "stop_is_resting_order": True,
+                        }
+                        if signal["signal"] == "BUY"
+                        else {
+                            "exit_signal_close": number(
+                                weeks[symbol]["close"].iloc[-1]
+                            ),
+                            "exit_trigger_level": signal["risk"]["target2"],
+                            "exit_trigger_rule": "YEARLY_FLOOR_R2",
+                        }
+                        if signal["signal"] == "SELL"
+                        else {}
+                    ),
                     "fundamentals_used": False,
+                    "data_status": "READY",
+                    "observed_daily_bars": len(frames[symbol]),
+                    "completed_weekly_bars": len(weeks[symbol]),
                 }
             )
         rows.extend(
@@ -281,13 +353,33 @@ class WeeklyFloorResearch:
                 "error": e["reason"],
                 "error_code": e.get("error_code", "WEEKLY_HISTORY_INCOMPLETE"),
                 "execution_eligible": False,
+                **{
+                    key: e.get(key)
+                    for key in (
+                        "data_status",
+                        "data_code",
+                        "data_reason",
+                        "retryable",
+                        "observed_daily_bars",
+                        "completed_weekly_bars",
+                        "consecutive_completed_weeks",
+                        "required_completed_weeks",
+                    )
+                },
             }
             for e in errors
         )
         rows.sort(key=lambda row: (-row["score"], row["symbol"]))
+        from scanner.strategy_registry import REGISTRY_VERSION
+
+        for row in rows:
+            row["registry_version"] = REGISTRY_VERSION
+            row["exit_policy_version"] = VERSION
         return {
             "status": "completed",
             "run_id": run_id or "weekly-scan-" + uuid4().hex,
+            "exit_policy_version": VERSION,
+            "registry_version": REGISTRY_VERSION,
             "strategy_id": STRATEGY_ID,
             "mode": mode,
             "interval": "1wk",

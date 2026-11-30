@@ -6,7 +6,6 @@ import pytest
 
 from scanner.strategy_horizons import HORIZONS, scanner_horizon_choices
 from scanner.strategy_registry import get_strategy
-from scanner.vwma_yearly import STRATEGY_ID as DAILY_ID
 from scanner.weekly_floor import STRATEGY_ID
 from scanner.workspace_strategies import default_legacy_strategy, strategy_choices
 from tests.support.native_downloads import DownloadParser, content, downloads
@@ -20,11 +19,6 @@ from webapp.downloads import download_html
     [
         ("symbol,entry\nEXAMPLE,123.45\n", "text/csv", "trades.csv"),
         (b"\xef\xbb\xbfsymbol,entry\r\nEXAMPLE,123.45\r\n", "text/csv", "trades.csv"),
-        (
-            BytesIO(b"PK\x03\x04binary-workbook"),
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            "trades.xlsx",
-        ),
         (
             b'{"batch_id":"old-batch","status":"completed"}',
             "application/json",
@@ -59,6 +53,26 @@ def test_native_link_escapes_labels_and_filenames():
         download_html("Bad", b"data", "x.html", "text/html")
 
 
+def test_native_excel_download_is_password_encrypted(monkeypatch):
+    from secrets import token_urlsafe
+
+    import msoffcrypto
+    from openpyxl import Workbook
+
+    password = token_urlsafe(32)
+    monkeypatch.setenv("TRENDFORGE_EXCEL_PASSWORD", password)
+    stream = BytesIO()
+    Workbook().save(stream)
+    parser = DownloadParser()
+    parser.feed(download_html("Download", stream.getvalue(), "trades.xlsx"))
+    office = msoffcrypto.OfficeFile(BytesIO(content(parser.downloads[0])))
+    assert office.is_encrypted()
+    office.load_key(password=password)
+    result = BytesIO()
+    office.decrypt(result)
+    assert result.getvalue() == stream.getvalue()
+
+
 def test_archived_report_keeps_downloads_and_never_constructs_lazy_widget(monkeypatch):
     import streamlit as st
 
@@ -79,16 +93,24 @@ def test_archived_report_keeps_downloads_and_never_constructs_lazy_widget(monkey
 
 def test_selectable_scanners_are_weekly_and_daily_research_only():
     by_mode = [strategy_choices(mode) for mode in ("intraday", "swing", "positional")]
-    from scanner.approved_strategies import APPROVED_IDS
+    from scanner.strategy_registry import SCANNER_CHOICE_IDS
 
-    expected = APPROVED_IDS | {STRATEGY_ID, DAILY_ID}
+    expected = SCANNER_CHOICE_IDS
     assert {value for choices in by_mode for value in choices.values()} == expected
     by_horizon = {key: scanner_horizon_choices(key) for key in HORIZONS}
-    assert all(by_horizon.values())
+    assert not by_horizon["medium_term"]
+    assert all(value for key, value in by_horizon.items() if key != "medium_term")
     assert {
         r["strategy_id"] for group in by_horizon.values() for r in group.values()
     } == expected
-    assert {r["strategy_id"] for r in backtest_choices().values()} == expected
+    exit_only = {
+        "tf_ema20_50_bearish_pivot",
+        "tf_ema50_100_bearish_pivot",
+        "tf_ema100_200_bearish_pivot",
+    }
+    assert {
+        r["strategy_id"] for r in backtest_choices().values()
+    } == expected - exit_only
     assert get_strategy("tf_ema100_200_bullish_pivot")[
         "strategy_id"
     ]  # Historical metadata retained.
@@ -111,15 +133,7 @@ def test_legacy_scanner_entry_routes_cannot_restore_retired_choices(mode, monkey
         f"render_scanner_backtests(legacy_test_client, mode={mode!r}, authorized=True)"
     ).run(timeout=15)
     assert not app.exception
-    assert app.selectbox[0].options == [
-        *scanner_horizon_choices("long_term"),
-        *{
-            name: row
-            for horizon in HORIZONS
-            if horizon != "long_term"
-            for name, row in scanner_horizon_choices(horizon).items()
-        },
-    ]
+    assert app.selectbox[0].options == list(scanner_horizon_choices("long_term"))
     assert len(app.selectbox) == 3
     assert [button.label for button in app.button] == ["Scan stocks", "Backtest"]
 
@@ -127,7 +141,9 @@ def test_legacy_scanner_entry_routes_cannot_restore_retired_choices(mode, monkey
 def test_legacy_api_defaults_do_not_depend_on_retired_dropdown_choices():
     from scanner.strategy_registry import list_strategies
 
-    for mode in ("intraday", "swing"):
+    with pytest.raises(ValueError, match="paused"):
+        default_legacy_strategy("intraday")
+    for mode in ("swing", "positional"):
         assert (
             default_legacy_strategy(mode)
             == list_strategies(mode=mode)[0]["strategy_id"]

@@ -39,6 +39,8 @@ def main():
             "TRENDFORGE_CLOUD_READ_ONLY": "false",
             "TRENDFORGE_LIVE_TRADING_ENABLED": "false",
             "TRENDFORGE_ADMIN_API_KEY": admin_key,
+            "TRENDFORGE_EXCEL_PASSWORD": secrets.token_urlsafe(40),
+            "TRENDFORGE_KITE_WINDOW_PASSWORD": secrets.token_urlsafe(40),
             "TRENDFORGE_WEBAPP_ACCESS_KEY": web_key,
         }
         with (args.output_dir / "server.txt").open("w") as log:
@@ -96,6 +98,9 @@ def main():
                     page.get_by_role(
                         "button", name="Open TrendForge", exact=True
                     ).click()
+                    page.get_by_role(
+                        "button", name="Start automated paper trading", exact=True
+                    ).scroll_into_view_if_needed()
                     page.get_by_text("Automation: OFF", exact=False).wait_for()
                     if args.mobile:
                         headers = {"X-TrendForge-Admin-Key": admin_key}
@@ -196,6 +201,11 @@ def main():
                     json.dumps(receipt, indent=2)
                 )
                 print(json.dumps(receipt), flush=True)
+            except Exception:
+                page.screenshot(
+                    path=str(args.output_dir / "failure.png"), full_page=True
+                )
+                raise
             finally:
                 process.terminate()
                 process.wait(timeout=20)

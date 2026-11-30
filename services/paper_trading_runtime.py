@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import threading
 import json
+import threading
 from datetime import datetime, time
 from math import fsum, isfinite
 from types import SimpleNamespace
@@ -14,6 +14,7 @@ from database.repositories.trade_repository import TradeRepository
 from execution.portfolio_manager import PortfolioManager
 from scanner.ema_pivot_setups import EMA_PIVOT_SETUPS
 from services.staged_paper_plan import validate_plan
+from services.trading_calendar import is_market_day
 
 
 class PaperTradingRuntime:
@@ -78,7 +79,7 @@ class PaperTradingRuntime:
     def _can_open(cls, now: datetime) -> bool:
         local = now.astimezone(cls.MARKET_TZ) if now.tzinfo else now
         return (
-            local.weekday() < 5
+            is_market_day(local)
             and cls.MARKET_OPEN_TIME <= local.time() < cls.FORCE_EXIT_TIME
         )
 
@@ -290,9 +291,16 @@ class PaperTradingRuntime:
             consensus_score=self._optional_float(order, "consensus_score"),
             entry_signal=self._optional_text(order, "entry_signal", upper=True),
             entry_bar_at=self._optional_text(order, "entry_bar_at"),
+            admission_mode=self._optional_text(order, "admission_mode"),
+            research_policy_id=self._optional_text(order, "research_policy_id"),
         )
         if getattr(order, "paper_plan", None) is not None:
             values["paper_plan"] = {**order.paper_plan, "original_quantity": quantity}
+            from services.strategy_provenance import new_plan_identity
+
+            values["paper_plan"]["strategy_provenance"] = new_plan_identity(
+                values["strategy_id"], values["paper_plan"]
+            )
         # Use the validated values for both persistence and in-memory marks.
         # Stage portfolio admission before saving. The state lock prevents
         # monitoring/snapshots from seeing an order that is not yet committed.
@@ -319,10 +327,20 @@ class PaperTradingRuntime:
 
     def _restore_open(self) -> int:
         restored = 0
+        staged = PortfolioManager()
+        staged_ids = {}
+        seen = set()
         for raw in self.trades.open_trades():
             row = dict(raw) if not isinstance(raw, dict) else raw
-            symbol = str(row["symbol"]).upper()
+            if not isinstance(row.get("symbol"), str):
+                raise ValueError("Invalid saved paper symbol")
+            symbol = row["symbol"].strip().upper()
+            if not symbol or symbol in seen:
+                raise ValueError("Duplicate or invalid saved paper symbol")
+            seen.add(symbol)
             if symbol in self.portfolio.positions:
+                if self._trade_ids.get(symbol) != int(row["id"]):
+                    raise ValueError("Saved paper position identity disagrees with memory")
                 continue
             trade_mode = (
                 str(row.get("trade_mode", "intraday") or "intraday").strip().lower()
@@ -330,7 +348,7 @@ class PaperTradingRuntime:
             order = SimpleNamespace(
                 symbol=symbol,
                 side=row["side"],
-                quantity=int(row["quantity"]),
+                quantity=row["quantity"],
                 price=float(row["entry_price"]),
                 stoploss=float(row["stoploss"] or 0.0),
                 target2=float(row["target"] or 0.0),
@@ -344,28 +362,34 @@ class PaperTradingRuntime:
                 consensus_score=float(row.get("consensus_score") or 0.0),
                 entry_signal=row.get("entry_signal"),
                 entry_bar_at=row.get("entry_bar_at"),
+                admission_mode=row.get("admission_mode"),
+                research_policy_id=row.get("research_policy_id"),
                 created_at=row.get("created_at"),
                 paper_plan=json.loads(row["paper_plan_json"])
                 if row.get("paper_plan_json")
                 else None,
                 restoring=True,
             )
-            self._order_values(order)
+            _, quantity, _, _ = self._order_values(order)
+            order.quantity = quantity
             order.strategy_score = self._optional_float(order, "strategy_score") or 0.0
             order.consensus_score = (
                 self._optional_float(order, "consensus_score") or 0.0
             )
-            self.portfolio.add(order)
+            staged.add(order)
             from services.approved_admission import economics
 
             source = economics(order.paper_plan, order.price)
             if source:
-                position = self.portfolio.positions[symbol]
+                position = staged.positions[symbol]
                 position.ltp = source["entry_raw_price"]
                 position.pnl = self._validate_mark(position, position.ltp)
                 position.pnl_percent = 100 * position.pnl / (position.average_price * position.quantity)
-            self._trade_ids[symbol] = int(row["id"])
+            staged_ids[symbol] = int(row["id"])
             restored += 1
+        # No partial in-memory restoration if any later ledger row is invalid.
+        self.portfolio.positions.update(staged.positions)
+        self._trade_ids.update(staged_ids)
         return restored
 
     @classmethod
@@ -478,6 +502,8 @@ class PaperTradingRuntime:
             "strategy_source": getattr(position, "strategy_source", None),
             "source_scan_run_id": getattr(position, "source_scan_run_id", None),
             "validation_run_id": getattr(position, "validation_run_id", None),
+            "admission_mode": getattr(position, "admission_mode", None),
+            "research_policy_id": getattr(position, "research_policy_id", None),
             "trade_mode": getattr(position, "trade_mode", None),
             "exit_signal": exit_signal,
             "exit_signal_at": exit_signal_at,
