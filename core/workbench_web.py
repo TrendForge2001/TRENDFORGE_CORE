@@ -29,13 +29,21 @@ READ = re.compile(
     r"|reports/backtest-queue(?:/queued-stocks\.xlsx|/[\w.:-]+/trades\.xlsx)?"
     r"|workbench/(?:catalog|benchmark|candles/[A-Z0-9._&-]+)"
     r"|institutional/big-shark/selector"
+    r"|paper/(?:readiness|automation|trade-reports)"
     r"|(?:production/)?health)"
 )
 WATCHLIST_READS = frozenset(
     f"/workspace/watchlist/{name}/constituents" for name in EQUITY_STOCK_LISTS
 )
 WRITE = frozenset(
-    {"/reports/scan", "/reports/backtest", "/reports/backtest-queue/start"}
+    {
+        "/reports/scan",
+        "/reports/backtest",
+        "/reports/backtest-queue/start",
+        "/paper/kill-switch",
+        "/paper/monitor/tick",
+        "/paper/strategy-monitor/tick",
+    }
 )
 STREAK_SCAN = re.compile(r"/workbench/streak-scan/tf_scan_[a-z0-9_]+")
 SCAN_RECHECK = re.compile(r"/reports/batches/[\w.:-]+/retry-errors")
@@ -59,7 +67,8 @@ class OwnerWorkbenchAPI:
         path = scope["path"].removeprefix(scope["root_path"])
         method = scope["method"]
         if ".." in path or not (
-            (method == "GET" and (path in WATCHLIST_READS or READ.fullmatch(path)))
+            (method == "PUT" and path == "/paper/automation")
+            or (method == "GET" and (path in WATCHLIST_READS or READ.fullmatch(path)))
             or (
                 method == "POST"
                 and (
@@ -70,7 +79,7 @@ class OwnerWorkbenchAPI:
             )
         ):
             response = JSONResponse({"detail": "Route unavailable"}, status_code=404)
-        elif method == "POST" and (
+        elif method in {"POST", "PUT"} and (
             (b"x-trendforge-workbench", b"1") not in scope["headers"]
             or (b"content-type", b"application/json") not in scope["headers"]
         ):

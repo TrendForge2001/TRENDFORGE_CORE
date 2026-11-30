@@ -49,6 +49,10 @@ def test_workbench_uses_owner_session_and_preserves_classic_tools(
     def queue():
         return {"status": "started"}
 
+    @core.put("/paper/automation", dependencies=[Depends(require_admin_api_key)])
+    def paper_control(payload: dict):
+        return payload
+
     @classic.get("/")
     def legacy_tools():
         return PlainTextResponse("Stock reports and paper tools")
@@ -97,6 +101,13 @@ def test_workbench_uses_owner_session_and_preserves_classic_tools(
                 headers={"X-TrendForge-Admin-Key": "ignored client key"},
             )
             assert batches.json() == {"limit": 3}
+            paper_url = API_ROOT + "/paper/automation"
+            assert client.put(paper_url, json={"enabled": False}).status_code == 403
+            assert client.put(
+                paper_url,
+                json={"enabled": False},
+                headers={"X-TrendForge-Workbench": "1"},
+            ).json() == {"enabled": False}
             assert client.post(API_ROOT + "/reports/scan", json={}).status_code == 403
             assert (
                 client.post(
