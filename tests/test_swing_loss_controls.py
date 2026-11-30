@@ -1,0 +1,81 @@
+import pytest
+
+from backtest.swing_loss_controls import PROFILE, apply
+
+EMA = "tf_swing_ema20_50_rsi_volume"
+PIVOT = "tf_ema20_50_bullish_pivot"
+
+
+def controlled(stop, *, key=EMA, target=None, costs=.0012, slip=.0005):
+    return apply({"stoploss": stop, "target2": target, "stop_is_resting_order": False},
+                 strategy_id=key, entry=100., fee_rate=costs, slippage_rate=slip)
+
+
+def test_micro_stops_rejected_and_two_percent_boundary_allowed():
+    assert controlled(99.99)[1] == "structural_stop_below_2pct"
+    assert controlled(98)[1] is None
+
+
+def test_floor_reduces_size_without_widening_stop_or_mutating_source():
+    source = {"stoploss": 98., "target2": None}
+    plan, reason = apply(source, strategy_id=EMA, entry=100., fee_rate=0., slippage_rate=0.)
+    assert reason is None
+    assert plan["sizing_risk_per_share"] == pytest.approx(3.5)
+    assert plan["stoploss"] == source["stoploss"] == 98
+    assert "stop_is_resting_order" not in source
+    assert plan["stop_is_resting_order"] is True
+    assert plan["loss_control_profile"] == PROFILE
+
+
+def test_pivot_target_room_accounts_for_costs_and_effective_risk():
+    assert controlled(98, key=PIVOT, target=103)[1] == "net_target_room_below_1_5r"
+    assert controlled(98, key=PIVOT, target=105.25, costs=0, slip=0)[1] is None
+    assert controlled(98, key=PIVOT, target=105.25)[1] == "net_target_room_below_1_5r"
+    assert controlled(98, key=PIVOT, target=110)[1] is None
+
+
+def test_wide_risk_and_slippage_are_not_hidden_by_floor():
+    plan, _ = controlled(90)
+    assert plan["sizing_risk_per_share"] > 10
+
+
+@pytest.mark.parametrize("stop", [float("nan"), float("inf"), 0, 101])
+def test_invalid_references_block(stop):
+    assert controlled(stop)[1] == "invalid_loss_control_inputs"
+
+
+def test_profile_cannot_raise_positional_risk():
+    with pytest.raises(ValueError):
+        controlled(90, key="tf_long_ema100_200")
+
+
+@pytest.mark.parametrize("gap", [False, True])
+def test_engine_executes_protected_intrabar_and_gap_stops(gap):
+    import pandas as pd
+    from backtest.approved_strategy_engine import ApprovedStrategyBacktestEngine
+    from tests.test_approved_horizon_strategies import pair
+
+    key, context, previous, signal = pair(3)
+    entered = signal.copy()
+    entered.name += pd.Timedelta(days=1)
+    entered["open"], entered["high"] = 112., 113.
+    entered["low"] = 109. if gap else 90.
+    bars = [previous, signal, entered]
+    if gap:
+        following = entered.copy()
+        following.name += pd.Timedelta(days=1)
+        following["open"], following["close"] = 100., 100.
+        following["high"], following["low"] = 101., 99.
+        bars.append(following)
+    result = ApprovedStrategyBacktestEngine().run(
+        {"ABC": pd.DataFrame(bars)}, strategy_id=key, mode=context.mode,
+        interval=context.interval, loss_control_profile=PROFILE,
+    )
+    trade = result["trades"][0]
+    assert trade["exit_reason"] == "STOPLOSS"
+    assert trade["quantity"] * trade["sizing_risk_per_share"] <= 500
+    assert trade["capital_committed"] <= 100000 / 3
+    assert result["metrics"]["loss_control_profile"] == PROFILE
+    if gap:
+        assert trade["exit_price"] == pytest.approx(99.95)
+    assert result["metrics"]["net_profit"] == pytest.approx(sum(t["net_pnl"] for t in result["trades"]))

@@ -48,6 +48,7 @@ class ApprovedStrategyBacktestEngine:
         signal_context=None,
         execution_sessions=None,
         evaluation_start=None,
+        loss_control_profile=None,
     ):
         from backtest.multi_strategy_backtest_engine import MultiStrategyBacktestEngine
         from backtest.portfolio_engine import SharedPortfolioEngine
@@ -69,6 +70,12 @@ class ApprovedStrategyBacktestEngine:
         from services.paper_admission_policy import admit, fingerprint, validate
 
         policy = validate(admission_policy) if admission_policy is not None else None
+        if loss_control_profile is not None:
+            from backtest.swing_loss_controls import PROFILE, STRATEGIES
+
+            if (loss_control_profile != PROFILE or strategy_id not in STRATEGIES
+                    or mode != "swing" or admission_policy is not None):
+                raise ValueError("Loss-control profile is for independent long swing research only")
         modeled_costs = policy["costs"][mode] if policy else None
         if policy:
             initial_capital = policy["capital"]
@@ -377,10 +384,23 @@ class ApprovedStrategyBacktestEngine:
                     )
                     continue
                 budget = available * candidate["score"] / total_score
+                if loss_control_profile:
+                    from backtest.swing_loss_controls import apply
+
+                    plan, blocked = apply(
+                        plan, strategy_id=strategy_id, entry=fill,
+                        fee_rate=rate, slippage_rate=slip,
+                    )
+                    if blocked:
+                        reject(symbol, stamp, blocked)
+                        continue
+                    budget = min(budget, max(0.0, opening_equity) / 3)
                 risk_budget = max(0.0, opening_equity) * 0.005
                 reference_risk = (
                     plan["risk_per_share"] + (fill + plan["stoploss"]) * rate
                 )
+                if loss_control_profile:
+                    reference_risk = plan["sizing_risk_per_share"]
                 qty = min(
                     math.floor(budget / (fill * (1 + rate))),
                     math.floor(risk_budget / reference_risk),
@@ -651,6 +671,7 @@ class ApprovedStrategyBacktestEngine:
                 if policy
                 else "native_independent_stock_research",
                 cost_model=modeled_costs,
+                loss_control_profile=loss_control_profile,
                 rejection_counts=rejection_counts,
                 rejection_samples=rejected,
                 rejection_sample_limit=100,
