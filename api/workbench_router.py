@@ -2,6 +2,7 @@
 
 from datetime import date, datetime
 from functools import lru_cache
+from typing import Annotated
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -28,7 +29,7 @@ def _stock_list_catalog():
     return StockListCatalogProvider(NSEBroadMarketConstituentProvider())
 
 
-def workbench_router(technical_getter):
+def workbench_router(technical_getter, *, quote_getter=None):
     router = APIRouter(
         prefix="/workbench", dependencies=[Depends(require_admin_api_key)]
     )
@@ -154,6 +155,65 @@ def workbench_router(technical_getter):
         except Exception:
             raise HTTPException(
                 503, "Streak scan unavailable. Check Kite and market-data health."
+            ) from None
+        finally:
+            SCAN_LOCK.release()
+
+    @router.get("/ema-pivot-basket")
+    def basket_scope():
+        from services.ema_pivot_basket import BATCH_SIZE, UNIVERSE, snapshot
+        from services.streak_scans import IST, _expected_bar
+
+        try:
+            names, revision, stale = snapshot(_stock_list_catalog())
+        except Exception:
+            raise HTTPException(
+                503, "Complete Nifty Total Market membership is unavailable"
+            ) from None
+        return {
+            "universe": UNIVERSE,
+            "count": len(names),
+            "revision": revision,
+            "stale_membership": stale,
+            "page_size": BATCH_SIZE,
+            "candle_at": _expected_bar(datetime.now(IST), "1d").date().isoformat(),
+        }
+
+    @router.post("/ema-pivot-basket")
+    def basket_batch(
+        revision: Annotated[str, Query(pattern=r"^[a-f0-9]{64}$")],
+        candle_at: date,
+        offset: Annotated[int, Query(ge=0, lt=750)],
+    ):
+        from providers.kite_scan_pacing import paced_kite_scan
+        from services.ema_pivot_basket import BATCH_SIZE, scan_batch, snapshot
+        from services.streak_scans import SCAN_LOCK
+
+        if not SCAN_LOCK.acquire(blocking=False):
+            raise HTTPException(409, "Another Streak scan is running. Retry this scan.")
+        try:
+            names, current, _ = snapshot(_stock_list_catalog())
+            if revision != current:
+                raise HTTPException(
+                    409, "Nifty membership changed. Restart the basket scan."
+                )
+            with paced_kite_scan():
+                rows = scan_batch(
+                    sorted(names)[offset : offset + BATCH_SIZE],
+                    technical_getter(),
+                    quote_getter,
+                    candle_at=candle_at.isoformat(),
+                )
+            return {"rows": [{**row, "name": names[row["symbol"]]} for row in rows]}
+        except HTTPException:
+            raise
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
+        except Exception:
+            raise HTTPException(
+                503,
+                "Kite history unavailable for this batch. "
+                "Check authentication and retry.",
             ) from None
         finally:
             SCAN_LOCK.release()

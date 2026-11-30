@@ -33,6 +33,7 @@ from providers.kite_errors import (
     PermissionException,
     TokenException,
 )
+from providers.kite_scan_pacing import before_kite_request
 
 BASE_URL = "https://api.kite.trade"
 _MARKET_TZ = ZoneInfo("Asia/Kolkata")
@@ -207,6 +208,7 @@ class KiteRESTClient:
                 key: value for key, value in data.items() if value is not None
             }
         try:
+            before_kite_request()
             response = self._session.request(method, BASE_URL + path, **arguments)
         except requests.RequestException as error:
             reason = (

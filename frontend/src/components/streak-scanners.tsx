@@ -54,6 +54,7 @@ export default function StreakScanners() {
       <header className="page-heading">
         <div>
           <h1>Streak Scanners</h1>
+          <a href="/app/workbench/strategy-basket/">Open EMA and pivot strategy basket</a>
           <p>{scanners.length} Nifty 50 scanners using completed Kite candles.</p>
         </div>
       </header>
