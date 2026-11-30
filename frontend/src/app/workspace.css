@@ -401,3 +401,5 @@ select option {background:var(--surface);color:var(--text)}
 .streak-facts {display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:12px;margin:16px 0}
 .streak-facts dt {color:var(--muted);font-size:.8rem}
 .streak-facts dd {margin:4px 0 0;font-weight:600}
+.streak-results {display:grid;gap:4px;padding:0;margin:10px 0;list-style:none}
+.streak-results li {display:flex;flex-wrap:wrap;gap:8px 18px;padding:8px 0;border-bottom:1px solid var(--line)}
