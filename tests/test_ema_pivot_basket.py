@@ -66,7 +66,7 @@ def test_scope_and_batch_use_named_membership_and_owner_gate(monkeypatch):
     from core.owner_access import COOKIE, OwnerAccessMiddleware, issue_token
     from core.workbench_web import API_ROOT, OwnerWorkbenchAPI
 
-    members = [{"symbol": f"TEST{i:03}", "name": f"Test stock {i}"} for i in range(750)]
+    members = [{"symbol": f"TEST{i:03}", "name": f"Test stock {i}"} for i in range(751)]
     monkeypatch.setattr(
         workbench_router,
         "_stock_list_catalog",
@@ -90,16 +90,32 @@ def test_scope_and_batch_use_named_membership_and_owner_gate(monkeypatch):
     assert client.get(path, follow_redirects=False).status_code == 303
     client.cookies.set(COOKIE, issue_token("session"))
     scope = client.get(path).json()
-    assert scope["count"] == 750
-    params = {**{key: scope[key] for key in ("revision", "candle_at")}, "offset": 745}
+    assert scope["count"] == 751
+    params = {**{key: scope[key] for key in ("revision", "candle_at")}, "offset": 750}
     headers = {"X-TrendForge-Workbench": "1"}
     assert client.post(path, params=params, json={}).status_code == 403
     result = client.post(path, params=params, headers=headers, json={})
     assert result.status_code == 200
-    assert result.json()["rows"][-1]["name"] == "Test stock 749"
+    assert result.json()["rows"][-1]["name"] == "Test stock 750"
     assert (
         client.post(
             path, params={**params, "revision": "0" * 64}, headers=headers, json={}
         ).status_code
         == 409
     )
+
+
+def test_official_total_market_components_fallback_keeps_all_securities():
+    class Catalog:
+        def load(self, name):
+            if name == "NIFTY TOTAL MARKET":
+                raise RuntimeError("Direct CSV unavailable")
+            prefix, count = ("LARGE", 501) if name == "NIFTY 500" else ("MICRO", 250)
+            return {
+                "stale": name == "NIFTY 500",
+                "members": [{"symbol": f"{prefix}{i}"} for i in range(count)],
+            }
+
+    names, revision, stale = ema_pivot_basket.snapshot(Catalog())
+    assert len(names) == 751 and len(revision) == 64 and stale
+    assert "LARGE500" in names and "MICRO249" in names

@@ -6,6 +6,7 @@ from typing import Annotated
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import JSONResponse
 
 from api.admin_auth import require_admin_api_key
 from config.stock_lists import EQUITY_STOCK_LISTS, stock_list_label
@@ -167,9 +168,11 @@ def workbench_router(technical_getter, *, quote_getter=None):
         try:
             names, revision, stale = snapshot(_stock_list_catalog())
         except Exception:
-            raise HTTPException(
-                503, "Complete Nifty Total Market membership is unavailable"
-            ) from None
+            return JSONResponse(
+                {"detail": "Nifty Total Market membership is unavailable from NSE."},
+                status_code=503,
+                headers={"Cache-Control": "no-store"},
+            )
         return {
             "universe": UNIVERSE,
             "count": len(names),
@@ -183,7 +186,7 @@ def workbench_router(technical_getter, *, quote_getter=None):
     def basket_batch(
         revision: Annotated[str, Query(pattern=r"^[a-f0-9]{64}$")],
         candle_at: date,
-        offset: Annotated[int, Query(ge=0, lt=750)],
+        offset: Annotated[int, Query(ge=0)],
     ):
         from providers.kite_scan_pacing import paced_kite_scan
         from services.ema_pivot_basket import BATCH_SIZE, scan_batch, snapshot
@@ -193,6 +196,8 @@ def workbench_router(technical_getter, *, quote_getter=None):
             raise HTTPException(409, "Another Streak scan is running. Retry this scan.")
         try:
             names, current, _ = snapshot(_stock_list_catalog())
+            if offset >= len(names):
+                raise HTTPException(422, "Scan offset exceeds current membership")
             if revision != current:
                 raise HTTPException(
                     409, "Nifty membership changed. Restart the basket scan."
