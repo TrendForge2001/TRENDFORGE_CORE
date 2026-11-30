@@ -2,6 +2,13 @@
 
 import { useState } from "react";
 import scanners from "@/lib/streak-scanners.json";
+import { useWorkspace } from "./workspace-state";
+
+type ScanResult = {
+  candle_at: string;
+  metric_unit: string;
+  rows: { symbol: string; status: "match" | "no_match" | "unavailable"; close?: number; metric?: number | null; reason?: string }[];
+};
 
 const reviewNotes: Partial<Record<number, string>> = {
   7: "The SMA 21/50 stack is the base rule. The workbook gives differing optional longer averages.",
@@ -16,16 +23,38 @@ const reviewNotes: Partial<Record<number, string>> = {
 };
 
 export default function StreakScanners() {
+  const { read } = useWorkspace();
+  const [running, setRunning] = useState(false);
+  const [result, setResult] = useState<ScanResult | null>(null);
+  const [error, setError] = useState("");
   const [selected, setSelected] = useState(scanners[0].id);
   const scanner = scanners.find((candidate) => candidate.id === selected) ?? scanners[0];
   const note = reviewNotes[scanner.number];
+
+  async function run() {
+    setRunning(true);
+    setError("");
+    setResult(null);
+    try {
+      setResult(await read<ScanResult>(`workbench/streak-scan/${scanner.id}`, {
+        method: "POST",
+        body: "{}",
+      }));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Unable to run scanner.");
+    } finally {
+      setRunning(false);
+    }
+  }
+  const matches = result?.rows.filter(row => row.status === "match") ?? [];
+  const unavailable = result?.rows.filter(row => row.status === "unavailable") ?? [];
 
   return (
     <>
       <header className="page-heading">
         <div>
           <h1>Streak Scanners</h1>
-          <p>{scanners.length} Nifty 50 definitions from the workbook. Scan execution is pending.</p>
+          <p>{scanners.length} Nifty 50 scanners using completed Kite candles.</p>
         </div>
       </header>
       <section className="panel streak-catalog">
@@ -33,20 +62,53 @@ export default function StreakScanners() {
         <select
           id="streak-scanner"
           value={selected}
-          onChange={(event) => setSelected(event.target.value)}
+          disabled={running}
+          onChange={(event) => {
+            setSelected(event.target.value);
+            setResult(null);
+            setError("");
+          }}
         >
           {scanners.map(({ id, name, timeframe }) => (
             <option value={id} key={id}>{name} · {timeframe}</option>
           ))}
         </select>
 
+        <div><button className="button primary" type="button" onClick={run} disabled={running}>
+          {running ? "Scanning Nifty 50…" : "Run scanner"}
+        </button></div>
+        {running && <p role="status">Fetching completed candles from Kite…</p>}
+        {error && <p role="alert" className="negative">{error}</p>}
+        {result && (
+          <section aria-label="Scan results" aria-live="polite">
+            <h2>Scan results</h2>
+            <p>{matches.length} matches · {result.rows.length - matches.length - unavailable.length} no match · {unavailable.length} unavailable</p>
+            <p className="muted">Candle: {new Date(result.candle_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST</p>
+            {matches.length > 0 && (
+              <ul className="streak-results">
+                {matches.map(row => (
+                  <li key={row.symbol}>
+                    <strong>{row.symbol}</strong>
+                    <span>Close ₹{row.close?.toFixed(2)}</span>
+                    {row.metric != null && <span>{row.metric.toFixed(2)}{result.metric_unit}</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {!!unavailable.length && (
+              <details><summary>Unavailable stocks</summary>
+                <ul>{unavailable.map(row => <li key={row.symbol}>{row.symbol} · {row.reason}</li>)}</ul>
+              </details>
+            )}
+          </section>
+        )}
         <article aria-labelledby="streak-scanner-name">
           <h2 id="streak-scanner-name">{scanner.name}</h2>
           <p className="muted">{scanner.category} · {scanner.bias} · {scanner.tier}</p>
           <dl className="streak-facts">
             <div><dt>Timeframe</dt><dd>{scanner.timeframe}</dd></div>
             <div><dt>Universe</dt><dd>{scanner.universe}</dd></div>
-            <div><dt>Workbook minimum bars</dt><dd>{scanner.minBars}</dd></div>
+            <div><dt>Minimum candles</dt><dd>{[17, 32].includes(scanner.number) ? 254 : scanner.minBars}</dd></div>
             <div><dt>Workbook status</dt><dd>{scanner.status}</dd></div>
           </dl>
           <h3>Indicators</h3>

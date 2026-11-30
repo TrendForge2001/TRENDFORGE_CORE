@@ -37,6 +37,7 @@ WATCHLIST_READS = frozenset(
 WRITE = frozenset(
     {"/reports/scan", "/reports/backtest", "/reports/backtest-queue/start"}
 )
+STREAK_SCAN = re.compile(r"/workbench/streak-scan/tf_scan_[a-z0-9_]+")
 SCAN_RECHECK = re.compile(r"/reports/batches/[\w.:-]+/retry-errors")
 ADMIN_HEADER = ADMIN_API_KEY_HEADER.lower().encode("ascii")
 
@@ -59,7 +60,14 @@ class OwnerWorkbenchAPI:
         method = scope["method"]
         if ".." in path or not (
             (method == "GET" and (path in WATCHLIST_READS or READ.fullmatch(path)))
-            or (method == "POST" and (path in WRITE or SCAN_RECHECK.fullmatch(path)))
+            or (
+                method == "POST"
+                and (
+                    path in WRITE
+                    or SCAN_RECHECK.fullmatch(path)
+                    or STREAK_SCAN.fullmatch(path)
+                )
+            )
         ):
             response = JSONResponse({"detail": "Route unavailable"}, status_code=404)
         elif method == "POST" and (
@@ -86,7 +94,9 @@ class OwnerWorkbenchAPI:
                     "app_root_path": "",
                     "headers": headers,
                 }
-                if path in {"/production/health", "/health"} and not scope.get("query_string"):
+                if path in {"/production/health", "/health"} and not scope.get(
+                    "query_string"
+                ):
                     upstream["query_string"] = b"details=true"
                 await self.core_app(upstream, receive, send)
                 return

@@ -1,6 +1,7 @@
 """Read-only market evidence and strategy catalog for the private workbench."""
 
 from datetime import date, datetime
+from functools import lru_cache
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -15,6 +16,16 @@ from scanner.strategy_registry import (
     SCANNER_CHOICE_IDS,
     list_strategies,
 )
+
+
+@lru_cache(maxsize=1)
+def _stock_list_catalog():
+    from providers.nse_broad_market_constituents import (
+        NSEBroadMarketConstituentProvider,
+    )
+    from providers.stock_list_catalog import StockListCatalogProvider
+
+    return StockListCatalogProvider(NSEBroadMarketConstituentProvider())
 
 
 def workbench_router(technical_getter):
@@ -119,6 +130,33 @@ def workbench_router(technical_getter):
         if not re.fullmatch(r"[A-Z0-9][A-Z0-9._&-]{0,29}", symbol) or ".." in symbol:
             raise HTTPException(422, "Invalid NSE symbol")
         return {"candles": history(symbol, interval, start, end)}
+
+    @router.post("/streak-scan/{scanner_id}")
+    def streak_scan(scanner_id: str):
+        from scanner.streak_rules import catalog as streak_catalog
+        from services.streak_scans import SCAN_LOCK, run_scan
+
+        definition = streak_catalog().get(scanner_id)
+        if definition is None:
+            raise HTTPException(404, "Unknown Streak scanner")
+        if not SCAN_LOCK.acquire(blocking=False):
+            raise HTTPException(409, "A Streak scan is already running")
+        try:
+            members = _stock_list_catalog().load("NIFTY 50")
+            symbols = list(dict.fromkeys(row["symbol"] for row in members["members"]))
+            if len(symbols) != 50:
+                raise HTTPException(
+                    503, "A complete Nifty 50 membership list is unavailable"
+                )
+            return run_scan(definition, symbols, technical_getter())
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(
+                503, "Streak scan unavailable. Check Kite and market-data health."
+            ) from None
+        finally:
+            SCAN_LOCK.release()
 
     @router.get("/benchmark")
     def benchmark(start: date | None = None, end: date | None = None):
