@@ -59,14 +59,19 @@ HISTORICAL_CHECKS = {
 }
 
 
-def _all_ready(checks, *, research=False):
+def _all_ready(checks, *, research=False, starting=False):
     required = BASE_CHECKS | DEFERRED
+    ignored = set()
     if research:
-        required = required - {"validated_strategy_pair_available"}
-    return checks.keys() >= required and all(
-        value is True
-        for key, value in checks.items()
-        if not research or key != "validated_strategy_pair_available"
+        ignored.add("validated_strategy_pair_available")
+        if starting:
+            # The prospective policy is checked before configure. The stored
+            # policy may still be stale until configure commits its replacement.
+            ignored.update(
+                {"research_policy_current", "research_strategy_pair_available"}
+            )
+    return checks.keys() >= required - ignored and all(
+        value is True for key, value in checks.items() if key not in ignored
     )
 
 
@@ -99,6 +104,7 @@ def _request(raw, now):
             "run_corrected_research",
             "recover_corrected_research",
             "start_research_paper",
+            "validate_then_start_research_all",
         }
         or value["registry_version"] != REGISTRY_VERSION
         or value["confirm_render_executor"] is not True
@@ -221,26 +227,20 @@ async def run_paper_operator_request(
         }
         run_id, attempted = None, False
         record("preflight")
-        if command["action"] == "start_research_paper":
+        if command["action"] in {
+            "start_research_paper",
+            "validate_then_start_research_all",
+        }:
             from services import paper_research_policy as research
 
-            policy = research.create(
-                automation.bridge.paper_auto_entry,
-                validation_getter(),
-                universe=scope["universe"],
-                symbols=scope["symbols"],
-                strategy_ids=scope["strategy_ids"],
-                now=clock(),
-            )
+            validate_all = command["action"] == "validate_then_start_research_all"
+            target = {**scope, "strategy_ids": None} if validate_all else scope
             while clock() < _timestamp(command["expires_at"]):
                 current = automation.status()
                 if (
                     current["control_generation"] != generation
                     or _scope(current) != scope
                     or current.get("enabled") is True
-                    or not research.current(
-                        policy, automation.bridge.paper_auto_entry, validation_getter()
-                    )
                 ):
                     record("superseded")
                     return
@@ -250,14 +250,52 @@ async def run_paper_operator_request(
                 if critical:
                     record("blocked", failed_checks=critical)
                     return
-                if _all_ready(checks, research=True):
+                snapshot = validation_getter()
+                try:
+                    policy = research.create(
+                        automation.bridge.paper_auto_entry,
+                        snapshot,
+                        universe=target["universe"],
+                        symbols=target["symbols"],
+                        strategy_ids=target["strategy_ids"],
+                        now=clock(),
+                    )
+                except ValueError:
+                    if not validate_all:
+                        record("research_evidence_unavailable")
+                        return
+                    if snapshot.get("status") in {"running", "starting"}:
+                        progress = snapshot.get("progress") or {}
+                        record(
+                            "validating_research_scope",
+                            processed_symbol_modes=progress.get(
+                                "processed_symbol_modes", 0
+                            ),
+                            total_symbol_modes=progress.get("total_symbol_modes", 0),
+                        )
+                    elif attempted:
+                        record("research_validation_did_not_qualify")
+                        return
+                    else:
+                        validation_starter(
+                            {"force": snapshot.get("status") == "completed", **request}
+                        )
+                        attempted = True
+                        record("research_validation_requested")
+                    await sleep(30)
+                    report = await asyncio.to_thread(readiness)
+                    checks = report.get("checks") or {}
+                    continue
+                if _all_ready(checks, research=True, starting=True):
+                    if clock() >= _timestamp(command["expires_at"]):
+                        break
                     record(
                         "research_start_requested",
                         research_strategy_pairs=len(policy["strategy_pairs"]),
                     )
                     automation.configure(
                         True,
-                        **scope,
+                        **target,
                         admission_mode="research",
                         confirm_render_executor=True,
                         expected_control_generation=generation,
@@ -270,7 +308,7 @@ async def run_paper_operator_request(
                         and current.get("admission_mode") == "research"
                         and current.get("research_policy_current") is True
                         and current["control_generation"] == generation + 1
-                        and _scope(current) == scope
+                        and _scope(current) == target
                         and _all_ready(result.get("checks") or {}, research=True)
                     )
                     record(
@@ -283,6 +321,9 @@ async def run_paper_operator_request(
                             "policy_id"
                         ),
                         research_strategy_pairs=len(policy["strategy_pairs"]),
+                        research_strategy_count=len(
+                            {key for key, _ in policy["strategy_pairs"]}
+                        ),
                         eligible_strategy_pairs=result.get(
                             "eligible_strategy_pairs", 0
                         ),
@@ -296,7 +337,12 @@ async def run_paper_operator_request(
                         key
                         for key, value in checks.items()
                         if value is not True
-                        and key != "validated_strategy_pair_available"
+                        and key
+                        not in {
+                            "validated_strategy_pair_available",
+                            "research_policy_current",
+                            "research_strategy_pair_available",
+                        }
                     ],
                 )
                 await sleep(30)

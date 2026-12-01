@@ -124,7 +124,10 @@ def test_compact_columns_and_workbook_preserve_history_without_extra_ui_fields(b
     assert unpriced.iloc[0]["STOPLOSS"] is None
 
     wb = load_workbook(io.BytesIO(workbook(report)), read_only=True)
-    assert len(list(wb["Closed paper trades"].values)) == 2
+    header, fill = wb["Closed paper trades"].values
+    assert header[1] == "STRATEGY"
+    assert fill[1] == "Manual / unrecorded"
+
     assert "Recorded fill evidence" in wb.sheetnames
 
 
@@ -301,9 +304,21 @@ render_trade_reports(api_client())
 """).run()
     assert not app.exception
     assert app.selectbox[0].value == "all"
-    assert tuple(app.dataframe[0].value.columns) == COLUMNS
+    assert tuple(app.dataframe[0].value.columns) == ("STRATEGY", *COLUMNS)
     assert len(app.dataframe[0].value) == 1
     app.selectbox[0].select("daily").run()
     assert not app.exception
     assert not app.dataframe
     assert reads[-1] == ("/paper/trade-reports", {"period": "daily"})
+
+
+def test_paper_report_uses_recorded_names_before_registry_fallback():
+    from services.paper_trade_reports import strategy_label
+
+    key = "tf_swing_ema20_50_rsi_volume"
+    assert (
+        strategy_label({"strategy_id": key, "strategy_name": "Saved strategy"})
+        == "Saved strategy"
+    )
+    assert strategy_label({"strategy_id": key}) != key
+    assert strategy_label({"strategy_id": "tf_retired_example"}) == "tf_retired_example"

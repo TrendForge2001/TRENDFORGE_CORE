@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from scanner.multi_strategy_engine import REVIEW_REQUIRED
 from scanner.strategy_registry import REGISTRY_VERSION, list_strategies
+from scanner.strategy_scope import active_modes
 from services.kite_trading_readiness import required_intraday_indicators
 from services.trading_calendar import is_market_day
 
@@ -184,7 +185,7 @@ def paper_session_probe(*, opener=None, now=None):
         and isinstance(universes, list)
         and universe in universes
         and isinstance(modes, list)
-        and all(mode in modes for mode in ("intraday", "swing", "positional"))
+        and all(mode in modes for mode in active_modes())
         and request.get("source") == "all"
         and not request.get("limit")
         and not request.get("strategy_ids")
