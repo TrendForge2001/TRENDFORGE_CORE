@@ -437,24 +437,44 @@ class StrategyPaperAutomation:
         with self._control:
             enabled, phase = self._enabled, self._phase
             generation = self._generation
+            admission_mode, research_policy = (
+                self._admission_mode,
+                self._research_policy,
+            )
             universe, symbols, strategy_ids = (
                 self._universe,
                 self._symbols,
                 self._strategy_ids,
             )
         blockers = self._blockers()
+        research_start = None
+        research_current = False
+        if admission_mode == "research":
+            validation = self.validation_getter()
+            research_current = research.current(
+                research_policy, self.bridge.paper_auto_entry, validation
+            )
+            if not enabled:
+                progress = validation.get("progress") or {}
+                research_start = {
+                    "status": validation.get("status") or "not_started",
+                    "processed": progress.get("processed_symbol_modes"),
+                    "total": progress.get("total_symbol_modes"),
+                    "blocker": None,
+                }
+                try:
+                    research.require_evidence(
+                        self.bridge.paper_auto_entry, validation, universe
+                    )
+                except research.ResearchStartBlocked as exc:
+                    research_start["blocker"] = str(exc)
         return {
             "enabled": enabled,
-            "admission_mode": self._admission_mode,
-            "historical_qualification_required": self._admission_mode == "validated",
-            "research_policy": self._research_policy,
-            "research_policy_current": research.current(
-                self._research_policy,
-                self.bridge.paper_auto_entry,
-                self.validation_getter(),
-            )
-            if self._admission_mode == "research"
-            else False,
+            "admission_mode": admission_mode,
+            "historical_qualification_required": admission_mode == "validated",
+            "research_policy": research_policy,
+            "research_policy_current": research_current,
+            "research_start": research_start,
             "control_generation": generation,
             "phase": "blocked" if enabled and blockers else phase,
             "blockers": blockers,

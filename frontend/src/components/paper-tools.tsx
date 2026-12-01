@@ -17,6 +17,7 @@ type Automation = {
   phase: string; universe: string; admission_mode: "validated" | "research";
   assume_short_borrow: boolean;
   target_symbols: string[] | null; target_strategy_ids: string[] | null;
+  research_start?: { status: string; processed: number | null; total: number | null; blocker: string | null } | null;
   strategies?: { strategy_id: string; name: string; modes: string[]; paper_eligible: boolean; entry_policy: string }[];
 };
 type Readiness = {
@@ -159,8 +160,10 @@ export default function PaperTools() {
   const canOpen = readiness?.can_open_new_positions === true &&
     readiness.entry_storage_policy?.entry_allowed === true && readiness.entry_storage_policy.mode !== "blocked";
   const monitor = readiness?.automatic_monitor;
+  const researchStart = automation?.research_start;
+  const validating = researchStart?.status === "running" || researchStart?.status === "starting";
   const startAllowed = !!automation?.worker_running && !automation.enabled &&
-    !automation.blockers.length && readiness?.kill_switch === false &&
+    !automation.blockers.length && !researchStart?.blocker && readiness?.kill_switch === false &&
     monitor?.running === true && !monitor.last_error && confirmed;
   return (
     <>
@@ -206,6 +209,10 @@ export default function PaperTools() {
             ["Kill switch", readiness?.kill_switch == null ? "Unavailable" : readiness.kill_switch ? "On" : "Off"],
             ["Saved universe", automation?.universe],
             ["Admission", automation && human(automation.admission_mode)],
+            ["Research validation", researchStart && (validating && researchStart.total
+              ? `${researchStart.processed ?? 0} of ${researchStart.total} stock-and-horizon checks`
+              : human(researchStart.status))],
+            ["Paper start blocker", researchStart?.blocker],
             ["Eligible strategies", automation?.strategies ? eligible.length : undefined],
             ["Enabled strategy scope", automation?.enabled
               ? (automation.target_strategy_ids?.length ?? eligible.length)
@@ -232,7 +239,7 @@ export default function PaperTools() {
             <button type="button" className="button" disabled={busy} onClick={() => void safetyControl("paper/strategy-monitor/tick")}>Run strategy exit monitor</button>
           </div>
           <div className="paper-tabs">
-            <button className="button" disabled={busy || !automation || automation.enabled || !eligible.length} onClick={() => void safetyControl("technical/multi-strategy/validation/run", { universes: [automation?.universe], modes: [...new Set(eligible.flatMap(strategy => strategy.modes))], source: "all", limit: null, chunk_size: 5 })}>Validate saved strategies</button>
+            <button className="button" disabled={busy || !automation || automation.enabled || validating || !eligible.length} onClick={() => void safetyControl("technical/multi-strategy/validation/run", { universes: [automation?.universe], modes: [...new Set(eligible.flatMap(strategy => strategy.modes))], source: "all", limit: null, chunk_size: 5 })}>Validate saved strategies</button>
             <button className="button" disabled={busy} onClick={() => void inspect(async () => setValidation(await read("technical/multi-strategy/validation/status")))}>Check validation progress</button>
             <button className="button" disabled={busy || readiness?.kill_switch !== true} onClick={() => void safetyControl("paper/kill-switch", { enabled: false })}>Release kill switch</button>
           </div>

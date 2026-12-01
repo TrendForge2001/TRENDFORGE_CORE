@@ -274,6 +274,69 @@ def test_research_start_stop_and_changed_policy_fail_closed(forward):
     assert not service._admit(service._generation, candidate)
 
 
+def test_research_start_reports_running_validation_as_a_conflict(forward, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from api.paper_automation_router import paper_automation_router
+    from tests.test_saved_strategy_automation import Repository
+
+    env = forward
+    service = StrategyPaperAutomation(
+        scanner=env.scanner,
+        bridge=env.bridge,
+        repository=Repository(),
+        quote_provider=SimpleNamespace(max_age_seconds=30),
+        paper_monitor=SimpleNamespace(),
+        strategy_monitor=SimpleNamespace(),
+        validation_getter=lambda: env.validation,
+        validation_starter=lambda **kwargs: pytest.fail(
+            "Start must not rerun validation"
+        ),
+        clock=lambda: env.now,
+    )
+    app = FastAPI()
+    app.include_router(
+        paper_automation_router(
+            automation_getter=lambda: service, paper_getter=lambda: None
+        )
+    )
+    key = "paper-start-test-" * 4
+    monkeypatch.setenv("TRENDFORGE_ADMIN_API_KEY", key)
+    payload = {
+        "enabled": True,
+        "admission_mode": "research",
+        "confirm_render_executor": True,
+    }
+    with TestClient(app, headers={"X-TrendForge-Admin-Key": key}) as client:
+        assert client.put("/paper/automation", json=payload).status_code == 200
+        assert (
+            client.put("/paper/automation", json={"enabled": False}).status_code == 200
+        )
+        env.validation.update(
+            status="running",
+            progress={"processed_symbol_modes": 13, "total_symbol_modes": 1002},
+        )
+        readiness = client.get("/paper/automation").json()
+        assert readiness["enabled"] is False
+        research_start = readiness["research_start"]
+        assert (
+            research_start["status"],
+            research_start["processed"],
+            research_start["total"],
+        ) == ("running", 13, 1002)
+        blocked = client.put("/paper/automation", json=payload)
+        assert blocked.status_code == 409
+        assert blocked.json()["detail"] == research_start["blocker"]
+        assert "validation is in progress" in blocked.json()["detail"]
+        assert client.get("/paper/automation").json()["enabled"] is False
+        env.validation["status"] = "completed"
+        assert (
+            client.get("/paper/automation").json()["research_start"]["blocker"] is None
+        )
+        assert client.put("/paper/automation", json=payload).json()["enabled"] is True
+
+
 @pytest.mark.parametrize(
     "blocked_check", [None, "kill_switch_off", "storage_verified", "fresh_market_quote"]
 )

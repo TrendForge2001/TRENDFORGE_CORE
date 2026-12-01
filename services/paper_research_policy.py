@@ -13,7 +13,20 @@ VERSION = "paper-research-admission-v1"
 MINIMUM_COVERAGE = 0.90
 
 
-def create(auto, validation, *, universe, symbols=None, strategy_ids=None, now):
+class ResearchStartBlocked(ValueError):
+    """A research paper start lacks the required validation or account policy."""
+
+
+def require_evidence(auto, validation, universe):
+    state = validation.get("status")
+    if state in {"starting", "running"}:
+        raise ResearchStartBlocked(
+            "Research validation is in progress. Paper entries can start after it completes."
+        )
+    if state in {"failed", "interrupted"}:
+        raise ResearchStartBlocked(
+            "Research validation did not complete. Resume or rerun validation before starting paper entries."
+        )
     account_hash = fingerprint(capture(auto))
     request = validation.get("request") or {}
     if (
@@ -27,11 +40,20 @@ def create(auto, validation, *, universe, symbols=None, strategy_ids=None, now):
         or request.get("limit")
         or request.get("strategy_ids")
     ):
-        raise ValueError("Current completed policy-aligned research evidence required")
+        raise ResearchStartBlocked(
+            "Complete research validation for the saved universe, active strategies and account policy before starting paper entries."
+        )
     # Research currently preserves the saved BUY-only account policy. Short
     # availability is a different decision and cannot be inferred from this mode.
     if any("SELL" in value for value in auto.allowed_signals):
-        raise ValueError("Research forward policy requires the saved BUY-only book")
+        raise ResearchStartBlocked(
+            "Research paper entries require a BUY-only account policy."
+        )
+    return account_hash
+
+
+def create(auto, validation, *, universe, symbols=None, strategy_ids=None, now):
+    account_hash = require_evidence(auto, validation, universe)
     rows = {
         (row.get("strategy_id"), row.get("mode")): row
         for row in validation.get("strategy_validation", [])
@@ -58,12 +80,14 @@ def create(auto, validation, *, universe, symbols=None, strategy_ids=None, now):
                     for gate in row.get("universe_gates", [])
                 )
             ):
-                raise ValueError(
-                    "Research evidence is missing an approved strategy pair"
+                raise ResearchStartBlocked(
+                    "The completed research report is missing validation for an approved strategy."
                 )
             pairs.append([key, mode])
     if not pairs:
-        raise ValueError("No approved long strategy pairs in research scope")
+        raise ResearchStartBlocked(
+            "The selected scope has no approved long strategies for research paper trading."
+        )
     policy = {
         "version": VERSION,
         "registry_version": REGISTRY_VERSION,

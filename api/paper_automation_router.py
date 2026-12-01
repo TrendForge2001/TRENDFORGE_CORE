@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from api.admin_auth import require_admin_api_key
 from config.scanner_capacity import MAX_SCAN_SYMBOLS
 from services.cloud_workload_gate import CloudWorkloadBusy
+from services.paper_research_policy import ResearchStartBlocked
 from services.strategy_paper_reporting import StrategyPaperReporting
 
 
@@ -54,7 +55,7 @@ def paper_automation_router(
             return automation().configure(**request.model_dump(exclude_unset=True))
         except HTTPException:
             raise
-        except CloudWorkloadBusy as exc:
+        except (CloudWorkloadBusy, ResearchStartBlocked) as exc:
             raise HTTPException(409, str(exc)) from None
         except ValueError:
             raise HTTPException(
