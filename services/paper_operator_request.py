@@ -234,7 +234,11 @@ async def run_paper_operator_request(
             from services import paper_research_policy as research
 
             validate_all = command["action"] == "validate_then_start_research_all"
-            target = {**scope, "strategy_ids": None} if validate_all else scope
+            target = (
+                {**scope, "strategy_ids": auto.get("allowed_strategy_ids")}
+                if validate_all
+                else scope
+            )
             while clock() < _timestamp(command["expires_at"]):
                 current = automation.status()
                 if (

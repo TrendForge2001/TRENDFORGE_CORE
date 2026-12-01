@@ -340,7 +340,7 @@ def test_research_start_reports_running_validation_as_a_conflict(forward, monkey
 @pytest.mark.parametrize(
     "blocked_check", [None, "kill_switch_off", "storage_verified", "fresh_market_quote"]
 )
-@pytest.mark.parametrize("validate_all", [False, True])
+@pytest.mark.parametrize("validate_all", [False, True, "capped"])
 def test_one_use_research_start_preserves_fail_results_and_limits(
     forward, monkeypatch, blocked_check, validate_all
 ):
@@ -357,6 +357,8 @@ def test_one_use_research_start_preserves_fail_results_and_limits(
     monkeypatch.setenv("RENDER", "true")
     monkeypatch.setenv("TRENDFORGE_CLOUD_PAPER_EXECUTION", "true")
     repo = StrategyRuntimeStateRepository(db=env.book.db)
+    if validate_all == "capped":
+        monkeypatch.setenv("TRENDFORGE_PAPER_STRATEGY_IDS", env.key)
     env.book.paper.health = lambda: {
         "enabled": True,
         "kill_switch": False,
@@ -440,9 +442,15 @@ def test_one_use_research_start_preserves_fail_results_and_limits(
         )
         receipt = repo.load_state("paper.operator:" + "a" * 32)["payload"]
         assert receipt["phase"] == "started_research"
-        assert receipt["research_strategy_count"] == len(
-            {key for key, _ in env.policy["strategy_pairs"]}
+        expected_ids = (
+            {env.key}
+            if validate_all == "capped"
+            else {key for key, _ in env.policy["strategy_pairs"]}
         )
+        assert receipt["research_strategy_count"] == len(expected_ids)
+        assert {
+            key for key, _ in state["research_policy"]["strategy_pairs"]
+        } == expected_ids
         generation = state["control_generation"]
         asyncio.run(run_paper_operator_request(command, **kwargs))
         assert service.status()["control_generation"] == generation
