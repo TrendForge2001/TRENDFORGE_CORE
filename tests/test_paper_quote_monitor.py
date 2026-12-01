@@ -208,3 +208,35 @@ def test_disabled_monitor_does_not_start_task():
         await monitor.stop()
 
     asyncio.run(scenario())
+
+
+def test_render_fresh_monitor_isolates_stale_quote_and_pauses_outside_market():
+    from datetime import timedelta
+
+    from providers.kite_paper_quotes import FreshKitePaperQuotes
+
+    current = datetime(2026, 10, 16, 10, tzinfo=PaperQuoteMonitor.MARKET_TZ)
+    paper = FakePaper({"TCS": object(), "INFY": object()})
+    calls = []
+
+    class Broker:
+        def quote(self, keys):
+            calls.append(keys)
+            return {
+                "NSE:TCS": {"last_price": 3100, "timestamp": current.isoformat()},
+                "NSE:INFY": {
+                    "last_price": 1500,
+                    "timestamp": (current - timedelta(minutes=3)).isoformat(),
+                },
+            }
+
+    worker = PaperQuoteMonitor(paper, FreshKitePaperQuotes(Broker()), enabled=True)
+    result = worker.tick(now=current)
+    assert result["status"] == "partial"
+    assert result["quote_issues"] == {"INFY": "QUOTE_STALE"}
+    assert worker.last_quotes == {"TCS": 3100}
+    assert len(paper.monitor_calls) == 1
+    result = worker.tick(now=current.replace(hour=16))
+    assert result["status"] == "market_closed"
+    assert worker.health()["last_error"] is None
+    assert len(calls) == len(paper.monitor_calls) == 1

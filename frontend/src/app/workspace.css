@@ -410,3 +410,10 @@ select option {background:var(--surface);color:var(--text)}
 .tf-native-form label {display:grid;gap:5px;min-width:0}
 .tf-native-form label:has(input[type="checkbox"]) {display:flex;align-items:center}
 .tf-native-form input:not([type="checkbox"]),.tf-native-form textarea,.tf-native-form select {width:100%;min-width:0}
+
+.tf-facts {width:100%;border-collapse:collapse;margin:8px 0 14px;table-layout:fixed}
+.tf-facts th,.tf-facts td {text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.tf-facts th {font-weight:600;color:var(--muted)}
+.tf-facts th[scope="row"] {width:38%}
+.tf-facts td small {display:block;color:var(--muted);margin-top:3px}
+.tf-facts .tf-rule {white-space:pre-wrap}

@@ -29,6 +29,14 @@ class FreshKitePaperQuotes:
         self.max_age_seconds = max_age_seconds
 
     def prices(self, instruments: list[str], *, now: datetime | None = None) -> dict:
+        quotes, failures = self.prices_with_failures(instruments, now=now)
+        if failures:
+            raise next(iter(failures.values()))
+        return quotes
+
+    def prices_with_failures(
+        self, instruments: list[str], *, now: datetime | None = None
+    ):
         current = now or datetime.now(self.MARKET_TZ)
         current = (
             current.replace(tzinfo=self.MARKET_TZ)
@@ -48,40 +56,44 @@ class FreshKitePaperQuotes:
                     "QUOTE_UNAVAILABLE", "Kite quote response is unavailable"
                 )
             raw.update(batch)
-        output = {}
+        output, failures = {}, {}
         for instrument in instruments:
-            row = raw.get(instrument)
-            if not isinstance(row, dict):
-                raise QuoteUnavailable(
-                    "QUOTE_UNAVAILABLE", "A current Kite quote is unavailable"
-                )
-            price = row.get("last_price")
-            stamp = row.get("timestamp")
-            if isinstance(price, bool):
-                raise QuoteUnavailable("QUOTE_INVALID", "Kite quote price is invalid")
             try:
-                price = float(price)
-                stamp = (
-                    stamp
-                    if isinstance(stamp, datetime)
-                    else datetime.fromisoformat(str(stamp))
-                )
-                stamp = (
-                    stamp.replace(tzinfo=self.MARKET_TZ)
-                    if stamp.tzinfo is None
-                    else stamp.astimezone(self.MARKET_TZ)
-                )
-            except (ValueError, TypeError, OverflowError):
-                raise QuoteUnavailable(
-                    "QUOTE_INVALID", "Kite quote price or timestamp is invalid"
-                ) from None
-            age = (current - stamp).total_seconds()
-            if not isfinite(price) or price <= 0:
-                raise QuoteUnavailable("QUOTE_INVALID", "Kite quote price is invalid")
-            if not -5 <= age <= self.max_age_seconds:
-                raise QuoteUnavailable("QUOTE_STALE", "Kite quote is stale or invalid")
-            output[instrument] = {"last_price": price, "timestamp": stamp.isoformat()}
-        return output
+                output[instrument] = self._validated_quote(raw.get(instrument), current)
+            except QuoteUnavailable as exc:
+                failures[instrument] = exc
+        return output, failures
+
+    def _validated_quote(self, row, current):
+        if not isinstance(row, dict):
+            raise QuoteUnavailable(
+                "QUOTE_UNAVAILABLE", "A current Kite quote is unavailable"
+            )
+        price = row.get("last_price")
+        stamp = row.get("timestamp")
+        if isinstance(price, bool):
+            raise QuoteUnavailable("QUOTE_INVALID", "Kite quote price is invalid")
+        try:
+            price = float(price)
+            stamp = (
+                stamp
+                if isinstance(stamp, datetime)
+                else datetime.fromisoformat(str(stamp))
+            )
+            stamp = (
+                stamp.replace(tzinfo=self.MARKET_TZ)
+                if stamp.tzinfo is None
+                else stamp.astimezone(self.MARKET_TZ)
+            )
+        except (ValueError, TypeError, OverflowError):
+            raise QuoteUnavailable(
+                "QUOTE_INVALID", "Kite quote price or timestamp is invalid"
+            ) from None
+        if not isfinite(price) or price <= 0:
+            raise QuoteUnavailable("QUOTE_INVALID", "Kite quote price is invalid")
+        if not -5 <= (current - stamp).total_seconds() <= self.max_age_seconds:
+            raise QuoteUnavailable("QUOTE_STALE", "Kite quote is stale or invalid")
+        return {"last_price": price, "timestamp": stamp.isoformat()}
 
     def safe_ltp(self, instruments: list[str]) -> dict:
         return self.prices(instruments)

@@ -182,34 +182,82 @@ def workbench_router(technical_getter, *, quote_getter=None):
             "candle_at": _expected_bar(datetime.now(IST), "1d").date().isoformat(),
         }
 
+    @router.get("/ema-pivot-basket/saved")
+    def read_basket():
+        from services.ema_pivot_basket import saved_basket
+
+        return saved_basket(technical_getter().repository.db)
+
     @router.post("/ema-pivot-basket")
     def basket_batch(
         revision: Annotated[str, Query(pattern=r"^[a-f0-9]{64}$")],
         candle_at: date,
         offset: Annotated[int, Query(ge=0)],
+        run_id: Annotated[str | None, Query(pattern=r"^[a-f0-9-]{36}$")] = None,
     ):
         from providers.kite_scan_pacing import paced_kite_scan
-        from services.ema_pivot_basket import BATCH_SIZE, scan_batch, snapshot
+        from services.ema_pivot_basket import (
+            BATCH_SIZE,
+            UNIVERSE,
+            save_batch,
+            saved_basket,
+            scan_batch,
+            snapshot,
+        )
         from services.streak_scans import SCAN_LOCK
 
         if not SCAN_LOCK.acquire(blocking=False):
             raise HTTPException(409, "Another Streak scan is running. Retry this scan.")
         try:
-            names, current, _ = snapshot(_stock_list_catalog())
+            names, current, stale = snapshot(_stock_list_catalog())
             if offset >= len(names):
                 raise HTTPException(422, "Scan offset exceeds current membership")
             if revision != current:
                 raise HTTPException(
                     409, "Nifty membership changed. Restart the basket scan."
                 )
+            technical = technical_getter()
+            database = technical.repository.db if run_id else None
+            saved = saved_basket(database) if database is not None else {}
+            stored = next(
+                (
+                    item
+                    for item in (saved.get("active"), saved.get("completed"))
+                    if item and item["id"] == run_id
+                ),
+                None,
+            )
+            if stored and len(stored["rows"]) > offset:
+                return {"rows": stored["rows"][offset : offset + BATCH_SIZE]}
+            if offset and run_id and (not stored or len(stored["rows"]) != offset):
+                raise HTTPException(
+                    409, "Saved basket progress changed. Reload the basket."
+                )
             with paced_kite_scan():
                 rows = scan_batch(
                     sorted(names)[offset : offset + BATCH_SIZE],
-                    technical_getter(),
+                    technical,
                     quote_getter,
                     candle_at=candle_at.isoformat(),
                 )
-            return {"rows": [{**row, "name": names[row["symbol"]]} for row in rows]}
+            rows = [{**row, "name": names[row["symbol"]]} for row in rows]
+            if run_id and database is not None:
+                save_batch(
+                    database,
+                    saved,
+                    run_id,
+                    {
+                        "universe": UNIVERSE,
+                        "count": len(names),
+                        "revision": revision,
+                        "stale_membership": stale,
+                        "page_size": BATCH_SIZE,
+                        "candle_at": candle_at.isoformat(),
+                    },
+                    offset,
+                    rows,
+                )
+            return {"rows": rows}
         except HTTPException:
             raise
         except ValueError as exc:

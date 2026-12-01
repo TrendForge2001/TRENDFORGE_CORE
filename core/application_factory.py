@@ -382,6 +382,11 @@ class ApplicationFactory:
                 if callable(quote_factory)
                 else None
             )
+            from core.deployment_role import on_render
+            from providers.kite_paper_quotes import FreshKitePaperQuotes
+
+            if on_render() and callable(getattr(self.providers, "_default_kite", None)):
+                quote_provider = FreshKitePaperQuotes(self.providers._default_kite())
             strategy_monitor = None
             try:
                 strategy_monitor = self.strategy_paper_monitor_service()
@@ -467,6 +472,11 @@ class ApplicationFactory:
                 if callable(quote_factory)
                 else None
             )
+            from core.deployment_role import on_render
+            from providers.kite_paper_quotes import FreshKitePaperQuotes
+
+            if on_render() and callable(getattr(self.providers, "_default_kite", None)):
+                quote_provider = FreshKitePaperQuotes(self.providers._default_kite())
             self._strategy_paper_monitor = StrategyPaperMonitorService(
                 scanner_service=self.multi_strategy_scanner_service(),
                 paper_service=self.paper_trading_service(),

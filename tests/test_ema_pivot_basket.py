@@ -119,3 +119,37 @@ def test_official_total_market_components_fallback_keeps_all_securities():
     names, revision, stale = ema_pivot_basket.snapshot(Catalog())
     assert len(names) == 751 and len(revision) == 64 and stale
     assert "LARGE500" in names and "MICRO249" in names
+
+
+def test_saved_basket_retains_completed_results_until_update_finishes(tmp_path):
+    from database.database import Database
+
+    path = str(tmp_path / "basket.db")
+    with Database(path) as database:
+        database.execute(
+            "CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT, updated_at TEXT)"
+        )
+        scope = {"count": 2, "candle_at": "2026-11-30"}
+        old_rows = [{"symbol": "OLD"}, {"symbol": "OLD2"}]
+        ema_pivot_basket.save_batch(database, {}, "old", scope, 0, old_rows)
+        saved = ema_pivot_basket.saved_basket(database)
+        ema_pivot_basket.save_batch(
+            database, saved, "new", scope, 0, [{"symbol": "NEW"}]
+        )
+    with Database(path) as database:
+        saved = ema_pivot_basket.saved_basket(database)
+        assert saved["completed"]["rows"] == old_rows
+        assert saved["active"]["rows"] == [{"symbol": "NEW"}]
+        ema_pivot_basket.save_batch(
+            database, saved, "new", scope, 1, [{"symbol": "NEW2"}]
+        )
+        saved = ema_pivot_basket.saved_basket(database)
+        assert saved["active"] is None
+        assert [row["symbol"] for row in saved["completed"]["rows"]] == ["NEW", "NEW2"]
+        unavailable = [
+            {"symbol": symbol, "status": "unavailable"} for symbol in ("A", "B")
+        ]
+        ema_pivot_basket.save_batch(database, saved, "outage", scope, 0, unavailable)
+        saved = ema_pivot_basket.saved_basket(database)
+        assert saved["completed"]["id"] == "new"
+        assert saved["active"]["rows"] == unavailable

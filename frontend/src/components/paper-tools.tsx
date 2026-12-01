@@ -1,5 +1,6 @@
 "use client";
 
+import { DataTable, Facts } from "./ui/data-table";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { human, money } from "@/lib/model";
 import { useSearchParams } from "next/navigation";
@@ -21,7 +22,7 @@ type Readiness = {
   kill_switch?: boolean;
   can_open_new_positions?: boolean;
   entry_storage_policy?: { entry_allowed: boolean; mode: string };
-  automatic_monitor?: { enabled?: boolean; running?: boolean; last_error?: string };
+  automatic_monitor?: { enabled?: boolean; running?: boolean; last_error?: string; last_cycle_status?: string; last_success_at?: string; quote_issues?: Record<string, string>; last_strategy_monitor_error?: string };
 };
 const periods = { all: "All time", daily: "Today", weekly: "This week", monthly: "This month", yearly: "This year" };
 const fields = [
@@ -156,7 +157,7 @@ export default function PaperTools() {
       {errors.map((error, index) => <p role="status" className="warning" key={index}>{error}</p>)}
       <section className="panel streak-catalog">
         {view === "positions" && snapshot && <>
-          <p>{snapshot.portfolio.positions.length} open · Unrealised P&amp;L {money(snapshot.portfolio.unrealized_pnl)} · Lifetime realised P&amp;L {money(snapshot.portfolio.realized_pnl)}</p>
+          <Facts label="Paper position totals" rows={[["Open positions", snapshot.portfolio.positions.length], ["Unrealised P&L", money(snapshot.portfolio.unrealized_pnl)], ["Lifetime realised P&L", money(snapshot.portfolio.realized_pnl)]]} />
           <Trades rows={snapshot.portfolio.positions} closed={false} />
           <details open={query.has("review_symbol")}><summary>Supervised paper entry</summary>
             <form className="tf-native-form" onSubmit={paperEntry}>
@@ -176,14 +177,24 @@ export default function PaperTools() {
             {Object.entries(periods).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
           <div><button className="button" disabled={busy || !snapshot} onClick={() => void inspect(() => downloadCore(`paper/trade-reports.xlsx?period=${period}`, `trendforge-paper-trades-${period}.xlsx`))}>Download trade report (.xlsx)</button></div>
-          {snapshot && <><p>{snapshot.summary.closed_fills} fills · Realised P&amp;L {money(snapshot.summary.realized_pnl)}</p><Trades rows={snapshot.closed_trades} closed /></>}
+          {snapshot && <><Facts label="Paper trade totals" rows={[["Closed fills", snapshot.summary.closed_fills], ["Realised P&L", money(snapshot.summary.realized_pnl)]]} /><Trades rows={snapshot.closed_trades} closed /></>}
         </>}
         {view !== "readiness" && !snapshot && !errors.length && <p role="status">Loading paper ledger…</p>}
         {view === "readiness" && <>
-          <p>Automation {automation ? (automation.enabled ? "on" : "off") : "unavailable"} · Worker {automation ? (automation.worker_running ? "running" : "stopped") : "unavailable"} · Exit monitor {monitor ? (monitor.running ? "running" : "stopped") : "unavailable"} · Kill switch {readiness?.kill_switch == null ? "unavailable" : readiness.kill_switch ? "on" : "off"}</p>
-          {automation && <p>Saved universe {automation.universe} · {human(automation.admission_mode)} admission</p>}
-          {!!automation?.blockers.length && <ul>{automation.blockers.map((item, index) => <li key={index}>{human(item)}</li>)}</ul>}
-          {monitor?.last_error && <p role="status" className="warning">The exit monitor reported an error.</p>}
+          <Facts label="Paper trading readiness" rows={[
+            ["Automation", automation ? (automation.enabled ? "On" : "Off") : "Unavailable"],
+            ["Worker", automation ? (automation.worker_running ? "Running" : "Stopped") : "Unavailable"],
+            ["Exit monitor", monitor ? (monitor.running ? "Running" : "Stopped") : "Unavailable"],
+            ["Latest monitor cycle", human(monitor?.last_cycle_status ?? "unavailable")],
+            ["Last fresh quotes", monitor?.last_success_at],
+            ["Kill switch", readiness?.kill_switch == null ? "Unavailable" : readiness.kill_switch ? "On" : "Off"],
+            ["Saved universe", automation?.universe],
+            ["Admission", automation && human(automation.admission_mode)],
+            ["Entry blockers", automation?.blockers.map(human).join(", ") || (automation ? "None" : "Unavailable")],
+            ["Quote error", monitor?.last_error],
+            ["Strategy exit monitor error", monitor?.last_strategy_monitor_error],
+          ]} />
+          {Object.keys(monitor?.quote_issues ?? {}).length > 0 && <DataTable label="Quote issues by symbol" value={monitor?.quote_issues} />}
           {automation && !automation.enabled && <label><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} /> Confirm the PC executor is stopped and use the Render paper book</label>}
           <div className="paper-tabs">
             <button type="button" className="button primary" disabled={busy || !startAllowed} onClick={() => void control(true)}>Start paper automation</button>
@@ -197,7 +208,7 @@ export default function PaperTools() {
             <button className="button" disabled={busy} onClick={() => void inspect(async () => setValidation(await read("technical/multi-strategy/validation/status")))}>Check validation progress</button>
             <button className="button" disabled={busy || readiness?.kill_switch !== true} onClick={() => void safetyControl("paper/kill-switch", { enabled: false })}>Release kill switch</button>
           </div>
-          {validation != null && <pre>{JSON.stringify(validation, null, 2)}</pre>}
+          {validation != null && <DataTable label="Strategy validation" value={validation} />}
         </>}
         {busy && <p role="status">Updating paper tools…</p>}
         {notice && <p role="status">{notice}</p>}
