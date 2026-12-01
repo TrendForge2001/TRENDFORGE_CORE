@@ -20,6 +20,7 @@ def workbook(report):
             ("Open paper positions", report["portfolio"]["positions"], False),
         ):
             frame = trade_frame(rows, closed=closed).reset_index()
+            frame.insert(1, "STRATEGY", [row.get("strategy_name") for row in rows])
             safe_spreadsheet_frame(frame).to_excel(writer, sheet_name=name, index=False)
         records = pd.DataFrame(report["closed_trades"])
         records = records.map(lambda v: str(v) if isinstance(v, (dict, list)) else v)
@@ -87,7 +88,9 @@ def render_trade_reports(client, *, report=None):
         )
         selected = [row for row in rows if query in row["symbol"].upper()]
         if selected:
-            st.dataframe(trade_frame(selected, closed=True), width="stretch")
+            frame = trade_frame(selected, closed=True)
+            frame.insert(0, "STRATEGY", [row.get("strategy_name") for row in selected])
+            st.dataframe(frame, width="stretch")
         else:
             st.info("No closed paper trades in this selection.")
         if selected:

@@ -17,6 +17,7 @@ type Automation = {
   phase: string; universe: string; admission_mode: "validated" | "research";
   assume_short_borrow: boolean;
   target_symbols: string[] | null; target_strategy_ids: string[] | null;
+  strategies?: { strategy_id: string; name: string; modes: string[]; paper_eligible: boolean; entry_policy: string }[];
 };
 type Readiness = {
   kill_switch?: boolean;
@@ -26,6 +27,7 @@ type Readiness = {
 };
 const periods = { all: "All time", daily: "Today", weekly: "This week", monthly: "This month", yearly: "This year" };
 const fields = [
+  ["Strategy", "strategy_name"],
   ["LTP", "ltp", "last_price"], ["Open price", "entry_price", "average_price"],
   ["Close price", "exit_price"], ["Target", "target", "target2"], ["Stoploss", "stoploss"],
   ["Exchange", "exchange"], ["Qty", "quantity"], ["Segment", "segment"],
@@ -40,7 +42,7 @@ function Trades({ rows, closed }: { rows: Trade[]; closed: boolean }) {
       aria-label={closed ? "Scrollable closed paper fills" : "Scrollable open paper positions"}>
       <table className="paper-ledger">
         <caption>{closed ? "Closed paper fills" : "Open paper positions"}</caption>
-        <thead><tr><th scope="col">Stock</th>{fields.map(([label]) => <th scope="col" key={label} data-numeric={label !== "Exchange" && label !== "Segment"}>{label}</th>)}</tr></thead>
+        <thead><tr><th scope="col">Stock</th>{fields.map(([label]) => <th scope="col" key={label} data-numeric={!["Exchange", "Segment", "Strategy"].includes(label)}>{label}</th>)}</tr></thead>
         <tbody>{rows.map((row, index) => (
           <tr key={`${row.symbol}-${row.id ?? index}-${index}`}>
             <th scope="row">{row.symbol}{closed && <small>{row.closed_at ?? row.realized_at}</small>}</th>
@@ -51,7 +53,7 @@ function Trades({ rows, closed }: { rows: Trade[]; closed: boolean }) {
                 : label === "Segment" ? (reported || (["NSE", "BSE"].includes(String(exchange)) ? "EQ" : undefined))
                 : (["LTP", "Open price", "Close price", "Target", "Stoploss"].includes(label) && reported === 0)
                   ? undefined : reported;
-              const numeric = label !== "Exchange" && label !== "Segment";
+              const numeric = !["Exchange", "Segment", "Strategy"].includes(label);
               return <td key={label} data-numeric={numeric}>
                 {typeof value === "number" && label !== "Qty" ? money(value) : value ?? "—"}
               </td>;
@@ -101,7 +103,11 @@ export default function PaperTools() {
     return () => { controller.abort(); clearTimeout(timer); };
   }, [refresh, busy]);
 
-  async function control(enabled: boolean) {
+  const eligible = (automation?.strategies ?? []).filter(strategy =>
+    strategy.paper_eligible && !["review_required", "confirmation_only"].includes(strategy.entry_policy),
+  );
+
+  async function control(enabled: boolean, allEligible = false) {
     if (busy || (enabled && (!automation || !confirmed))) return;
     setBusy(true);
     setActionError("");
@@ -111,7 +117,8 @@ export default function PaperTools() {
         body: JSON.stringify(enabled && automation ? {
           enabled: true, confirm_render_executor: true,
           universe: automation.universe, admission_mode: automation.admission_mode,
-          symbols: automation.target_symbols, strategy_ids: automation.target_strategy_ids,
+          symbols: automation.target_symbols,
+          strategy_ids: allEligible ? eligible.map(strategy => strategy.strategy_id) : automation.target_strategy_ids,
           assume_short_borrow: automation.assume_short_borrow,
         } : { enabled: false }),
       });
@@ -199,21 +206,33 @@ export default function PaperTools() {
             ["Kill switch", readiness?.kill_switch == null ? "Unavailable" : readiness.kill_switch ? "On" : "Off"],
             ["Saved universe", automation?.universe],
             ["Admission", automation && human(automation.admission_mode)],
+            ["Eligible strategies", automation?.strategies ? eligible.length : undefined],
+            ["Enabled strategy scope", automation?.enabled
+              ? (automation.target_strategy_ids?.length ?? eligible.length)
+              : automation ? 0 : undefined],
             ["Entry blockers", automation?.blockers.map(human).join(", ") || (automation ? "None" : "Unavailable")],
             ["Quote error", monitor?.last_error],
             ["Strategy exit monitor error", monitor?.last_strategy_monitor_error],
           ]} />
           {Object.keys(monitor?.quote_issues ?? {}).length > 0 && <DataTable label="Quote issues by symbol" value={monitor?.quote_issues} />}
           {automation && !automation.enabled && <label><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} /> Confirm the PC executor is stopped and use the Render paper book</label>}
+          {!!eligible.length && <details><summary>Eligible paper strategies ({eligible.length})</summary>
+            <Facts label="Eligible paper strategies" rows={eligible.map(strategy => [
+              strategy.name, automation?.enabled && (automation.target_strategy_ids == null ||
+                automation.target_strategy_ids.includes(strategy.strategy_id)) ? "In enabled scope" : "Eligible",
+            ])} />
+          </details>}
           <div className="paper-tabs">
-            <button type="button" className="button primary" disabled={busy || !startAllowed} onClick={() => void control(true)}>Start paper automation</button>
+            <button type="button" className="button primary" disabled={busy || !startAllowed || !eligible.length}
+              onClick={() => void control(true, true)}>{eligible.length ? `Start all ${eligible.length} eligible strategies` : "Start all eligible strategies"}</button>
+            <button type="button" className="button" disabled={busy || !startAllowed} onClick={() => void control(true)}>Start saved strategy scope</button>
             <button type="button" className="button" disabled={busy} onClick={() => void control(false)}>Stop paper automation</button>
             <button type="button" className="button" disabled={busy || readiness?.kill_switch === true} onClick={() => void safetyControl("paper/kill-switch", { enabled: true })}>Activate kill switch</button>
             <button type="button" className="button" disabled={busy} onClick={() => void safetyControl("paper/monitor/tick")}>Run quote monitor</button>
             <button type="button" className="button" disabled={busy} onClick={() => void safetyControl("paper/strategy-monitor/tick")}>Run strategy exit monitor</button>
           </div>
           <div className="paper-tabs">
-            <button className="button" disabled={busy || automation?.enabled === true} onClick={() => void safetyControl("technical/multi-strategy/validation/run", { universes: ["NIFTY 500"], modes: ["swing"], source: "all", limit: null })}>Validate saved strategies</button>
+            <button className="button" disabled={busy || !automation || automation.enabled || !eligible.length} onClick={() => void safetyControl("technical/multi-strategy/validation/run", { universes: [automation?.universe], modes: [...new Set(eligible.flatMap(strategy => strategy.modes))], source: "all", limit: null, chunk_size: 5 })}>Validate saved strategies</button>
             <button className="button" disabled={busy} onClick={() => void inspect(async () => setValidation(await read("technical/multi-strategy/validation/status")))}>Check validation progress</button>
             <button className="button" disabled={busy || readiness?.kill_switch !== true} onClick={() => void safetyControl("paper/kill-switch", { enabled: false })}>Release kill switch</button>
           </div>

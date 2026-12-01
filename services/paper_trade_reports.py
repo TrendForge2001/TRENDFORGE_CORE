@@ -3,6 +3,7 @@
 from datetime import datetime
 from math import fsum, isfinite
 
+from scanner.strategy_registry import get_strategy
 from services.paper_trade_audit import audit
 from services.portfolio_performance_service import PortfolioPerformanceService as Dates
 from services.strategy_provenance import identity
@@ -18,6 +19,19 @@ def number(value):
     if not isfinite(value):
         raise ValueError("Invalid paper accounting value")
     return value
+
+
+def strategy_label(row):
+    recorded = row.get("strategy_name")
+    if isinstance(recorded, str) and recorded.strip():
+        return recorded.strip()
+    strategy_id = identity(row)["strategy_id"]
+    if strategy_id == "unrecorded":
+        return "Manual / unrecorded"
+    try:
+        return get_strategy(strategy_id)["name"]
+    except KeyError:
+        return strategy_id
 
 
 def cashflows(row, *, closed):
@@ -67,6 +81,7 @@ class PaperTradeReports:
             buy, sell = cashflows(row, closed=True)
             item = {
                 **row,
+                "strategy_name": strategy_label(row),
                 "realized_at": stamp.isoformat(),
                 "date_basis": "legacy_entry_fallback" if fallback else "closed_at",
                 "realized_pnl": number(row["pnl"]),
@@ -96,6 +111,7 @@ class PaperTradeReports:
             positions.append(
                 {
                     **row,
+                    "strategy_name": strategy_label(row),
                     "trade_id": trade_id,
                     "strategy_provenance": identity(row),
                     "realized_pnl": fsum(leg["realized_pnl"] for leg in legs)

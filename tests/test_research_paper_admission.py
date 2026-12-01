@@ -277,8 +277,9 @@ def test_research_start_stop_and_changed_policy_fail_closed(forward):
 @pytest.mark.parametrize(
     "blocked_check", [None, "kill_switch_off", "storage_verified", "fresh_market_quote"]
 )
+@pytest.mark.parametrize("validate_all", [False, True])
 def test_one_use_research_start_preserves_fail_results_and_limits(
-    forward, monkeypatch, blocked_check
+    forward, monkeypatch, blocked_check, validate_all
 ):
     from database.repositories.strategy_runtime_state_repository import (
         StrategyRuntimeStateRepository,
@@ -318,13 +319,25 @@ def test_one_use_research_start_preserves_fail_results_and_limits(
     command = json.dumps(
         {
             "id": "a" * 32,
-            "action": "start_research_paper",
+            "action": "validate_then_start_research_all"
+            if validate_all
+            else "start_research_paper",
             "registry_version": REGISTRY_VERSION,
             "authorized_at": (env.now - timedelta(minutes=1)).isoformat(),
             "expires_at": (env.now + timedelta(minutes=2)).isoformat(),
             "confirm_render_executor": True,
         }
     )
+    validated = not validate_all
+
+    def validation_starter(request):
+        nonlocal validated
+        assert validate_all and not validated
+        assert request["strategy_ids"] is None
+        assert request["universes"] == ["NIFTY 500"]
+        assert request["limit"] is None
+        validated = True
+
     checks = dict.fromkeys(BASE_CHECKS | DEFERRED, True)
     checks["validated_strategy_pair_available"] = False
     if blocked_check:
@@ -335,19 +348,26 @@ def test_one_use_research_start_preserves_fail_results_and_limits(
 
     def readiness():
         return {
-            "checks": checks,
+            "checks": {
+                **checks,
+                "current_scope_validation_complete": validated,
+                "research_policy_current": service.status()["research_policy_current"],
+                "research_strategy_pair_available": service.status()["enabled"],
+            },
             "eligible_strategy_pairs": 0,
             "automation_enabled": service.status()["enabled"],
         }
 
-    kwargs = dict(
-        automation_getter=lambda: service,
-        validation_getter=lambda: env.validation,
-        validation_starter=lambda request: pytest.fail("No repeat historical run"),
-        readiness=readiness,
-        clock=lambda: env.now,
-        sleep=sleep,
-    )
+    kwargs = {
+        "automation_getter": lambda: service,
+        "validation_getter": lambda: (
+            env.validation if validated else {"status": "not_started"}
+        ),
+        "validation_starter": validation_starter,
+        "readiness": readiness,
+        "clock": lambda: env.now,
+        "sleep": sleep,
+    }
     asyncio.run(run_paper_operator_request(command, **kwargs))
     state = service.status()
     assert state["enabled"] is (blocked_check is None)
@@ -357,6 +377,9 @@ def test_one_use_research_start_preserves_fail_results_and_limits(
         )
         receipt = repo.load_state("paper.operator:" + "a" * 32)["payload"]
         assert receipt["phase"] == "started_research"
+        assert receipt["research_strategy_count"] == len(
+            {key for key, _ in env.policy["strategy_pairs"]}
+        )
         generation = state["control_generation"]
         asyncio.run(run_paper_operator_request(command, **kwargs))
         assert service.status()["control_generation"] == generation
