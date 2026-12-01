@@ -1,5 +1,6 @@
 "use client";
 
+import { DataTable } from "./ui/data-table";
 import { useState, type FormEvent } from "react";
 import { downloadCore, useWorkspace } from "./workspace-state";
 
@@ -117,7 +118,7 @@ export default function InstitutionalData() {
         </tr>)}</tbody>
       </table></div>}
       {snapshot && !snapshot.signals?.length && <p>No disclosed activity in this snapshot.</p>}
-      {detail != null && <details open><summary>Source or import result</summary><pre>{JSON.stringify(detail, null, 2)}</pre></details>}
+      {detail != null && <details open><summary>Source or import result</summary><DataTable label="Source or import result" value={detail} /></details>}
     </section>
   </>;
 }

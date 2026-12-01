@@ -751,24 +751,11 @@ function Inspector({ item, onClose }: { item: Evidence; onClose: () => void }) {
                   ? "Cover signal"
                   : "Sell / exit signal"}
               </h3>
-              <div className="risk-levels trade-levels">
-                <div>
-                  <span>Signal close</span>
-                  <strong>{levelPrice(plan.exitClose)}</strong>
-                </div>
-                {plan.exitLevel !== undefined && (
-                  <div>
-                    <span>{plan.exitLabel}</span>
-                    <strong>{levelPrice(plan.exitLevel)}</strong>
-                  </div>
-                )}
-                {plan.timing && (
-                  <div>
-                    <span>Exit timing</span>
-                    <strong>{plan.timing}</strong>
-                  </div>
-                )}
-              </div>
+              <table className="tf-facts" aria-label="Exit signal levels"><tbody>
+                <tr><th scope="row">Signal close</th><td>{levelPrice(plan.exitClose)}</td></tr>
+                {plan.exitLevel !== undefined && <tr><th scope="row">{plan.exitLabel}</th><td>{levelPrice(plan.exitLevel)}</td></tr>}
+                {plan.timing && <tr><th scope="row">Exit timing</th><td>{plan.timing}</td></tr>}
+              </tbody></table>
               {plan.exitReason && <p>{plan.exitReason}</p>}
               {item.interval === "1wk" && (
                 <p>Use the R2 target recorded when the position opened.</p>
@@ -801,24 +788,18 @@ function Inspector({ item, onClose }: { item: Evidence; onClose: () => void }) {
                   {plan.targets.filter(t => t.price !== plan.assessment.furthest?.price).map(t => <i key={t.label} className="target-stage" title={`${t.label}: ${fmt(t.rewardR)}R`} style={{ left: `${100 * (risk! + t.reward) / (risk! + plan.assessment.furthest!.reward)}%` }} />)}
                 </div>
               )}
-              <div className="risk-levels trade-levels">
-                <div>
-                  <span>{plan.entryLabel}</span>
-                  <strong>{levelPrice(entry)}</strong>
-                </div>
-                <div>
-                  <span>{plan.stopLabel}</span>
-                  <strong className="negative">{levelPrice(stop)}</strong>
+              <table className="tf-facts" aria-label="Entry and exit levels"><tbody>
+                <tr><th scope="row">{plan.entryLabel}</th><td>{levelPrice(entry)}</td></tr>
+                <tr><th scope="row">{plan.stopLabel}</th><td><strong className="negative">{levelPrice(stop)}</strong>
                   {risk !== undefined && <small>Risk {money(risk)} · {fmt(plan.assessment.riskPercent)}%</small>}
-                </div>
+                </td></tr>
                 {plan.targets.map(({ label, price, reward, rewardPercent, rewardR }) => (
-                  <div key={label}>
-                    <span>{label}</span>
+                  <tr key={label}><th scope="row">{label}</th><td>
                     <strong className="positive">{levelPrice(price)}</strong>
                     <small>Reward {money(reward)} · {fmt(rewardPercent)}% · {rewardR !== undefined ? `${fmt(rewardR)}R` : "R unavailable"}</small>
-                  </div>
+                  </td></tr>
                 ))}
-              </div>
+              </tbody></table>
               {plan.assessment.twoRReference !== undefined && (
                 <p>2R reference at this entry and stop: <strong>{levelPrice(plan.assessment.twoRReference)}</strong>.</p>
               )}
@@ -867,20 +848,20 @@ function Inspector({ item, onClose }: { item: Evidence; onClose: () => void }) {
             <summary>
               Indicator evidence <ChevronDown size={15} />
             </summary>
-            <dl>
+            <table className="tf-facts" aria-label="Details"><tbody>
               {indicatorKeys.map(([label, key]) => (
-                <div key={key}>
-                  <dt>{label}</dt>
-                  <dd>
+                <tr key={key}>
+                  <th scope="row">{label}</th>
+                  <td>
                     {fmt(
                       item[`indicator_${key}`] ??
                         (key === "MACD" ? item.indicator_MACD_LINE : undefined),
                       key.startsWith("VOL") ? 0 : 2,
                     )}
-                  </dd>
-                </div>
+                  </td>
+                </tr>
               ))}
-            </dl>
+            </tbody></table>
           </details>
         </>
       )}
@@ -889,24 +870,24 @@ function Inspector({ item, onClose }: { item: Evidence; onClose: () => void }) {
           <summary>
             Institutional rating <ChevronDown size={15} />
           </summary>
-          <dl>
-            <div>
-              <dt>Combined rating</dt>
-              <dd>{human(text(item.stock_rating, "Unrated"))}</dd>
-            </div>
-            <div>
-              <dt>Score / 100</dt>
-              <dd>{fmt(item.rating_score)}</dd>
-            </div>
-            <div>
-              <dt>Disclosed activity</dt>
-              <dd>{human(text(item.institutional_activity, "Unavailable"))}</dd>
-            </div>
-            <div>
-              <dt>Disclosure time</dt>
-              <dd>{ist(item.rating_disclosure_time)}</dd>
-            </div>
-          </dl>
+          <table className="tf-facts" aria-label="Details"><tbody>
+            <tr>
+              <th scope="row">Combined rating</th>
+              <td>{human(text(item.stock_rating, "Unrated"))}</td>
+            </tr>
+            <tr>
+              <th scope="row">Score / 100</th>
+              <td>{fmt(item.rating_score)}</td>
+            </tr>
+            <tr>
+              <th scope="row">Disclosed activity</th>
+              <td>{human(text(item.institutional_activity, "Unavailable"))}</td>
+            </tr>
+            <tr>
+              <th scope="row">Disclosure time</th>
+              <td>{ist(item.rating_disclosure_time)}</td>
+            </tr>
+          </tbody></table>
           <p className="muted">
             {text(
               item.rating_reason,

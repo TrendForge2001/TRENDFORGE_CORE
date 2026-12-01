@@ -29,7 +29,7 @@ READ = re.compile(
     r"/(?:reports/batches(?:/[\w.:-]+/(?:workbench|consolidated\.xlsx|report\.(?:csv|xlsx)))?"
     r"|reports/stocks/[A-Z0-9][A-Z0-9._&-]{0,29}(?:/report\.html)?"
     r"|reports/backtest-queue(?:/queued-stocks\.xlsx|/[\w.:-]+/trades\.xlsx)?"
-    r"|workbench/(?:catalog|benchmark|ema-pivot-basket|candles/[A-Z0-9._&-]+)"
+    r"|workbench/(?:catalog|benchmark|ema-pivot-basket(?:/saved)?|candles/[A-Z0-9._&-]+)"
     r"|institutional/big-shark/selector"
     r"|paper/(?:readiness|automation|trade-reports(?:\.xlsx)?)"
     r"|technical/multi-strategy/validation/status"

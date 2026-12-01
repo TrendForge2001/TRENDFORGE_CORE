@@ -149,3 +149,37 @@ def scan_batch(symbols, technical, quote_getter, *, candle_at, now=None):
             stamp = quote.get("timestamp")
             row["ltp_at"] = str(stamp) if stamp else None
     return rows
+
+
+BASKET_KEY = "streak.ema_pivot_basket.latest"
+
+
+def saved_basket(database):
+    import json
+
+    row = database.fetchone("SELECT value FROM settings WHERE key=?", (BASKET_KEY,))
+    return json.loads(row["value"]) if row else {}
+
+
+def save_batch(database, saved, run_id, scope, offset, rows):
+    import json
+
+    run = saved.get("active")
+    if not run or run["id"] != run_id:
+        run = {"id": run_id, "scope": scope, "rows": []}
+    if len(run["rows"]) != offset:
+        raise ValueError("Saved basket progress changed. Reload the saved scan.")
+    run["rows"].extend(rows)
+    record = {"active": run, "completed": saved.get("completed")}
+    if len(run["rows"]) == scope["count"] and any(
+        row.get("status") != "unavailable" for row in run["rows"]
+    ):
+        record["completed"] = run
+        record["active"] = None
+    database.execute(
+        """INSERT INTO settings(key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(key) DO UPDATE SET
+            value=excluded.value, updated_at=excluded.updated_at""",
+        (BASKET_KEY, json.dumps(record, allow_nan=False)),
+    )
+    return record

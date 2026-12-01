@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import scanners from "@/lib/streak-scanners.json";
+import { Facts } from "./ui/data-table";
 import { useWorkspace } from "./workspace-state";
 
 type ScanResult = {
@@ -83,22 +84,24 @@ export default function StreakScanners() {
         {result && (
           <section aria-label="Scan results" aria-live="polite">
             <h2>Scan results</h2>
-            <p>{matches.length} matches · {result.rows.length - matches.length - unavailable.length} no match · {unavailable.length} unavailable</p>
-            <p className="muted">Candle: {new Date(result.candle_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST</p>
+            <Facts label="Scan totals" rows={[
+              ["Matches", matches.length],
+              ["No match", result.rows.length - matches.length - unavailable.length],
+              ["Unavailable", unavailable.length],
+              ["Completed candle", new Date(result.candle_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) + " IST"],
+            ]} />
             {matches.length > 0 && (
-              <ul className="streak-results">
-                {matches.map(row => (
-                  <li key={row.symbol}>
-                    <strong>{row.symbol}</strong>
-                    <span>Close ₹{row.close?.toFixed(2)}</span>
-                    {row.metric != null && <span>{row.metric.toFixed(2)}{result.metric_unit}</span>}
-                  </li>
-                ))}
-              </ul>
+              <div className="table-scroll"><table aria-label="Streak scanner matches">
+                <thead><tr><th>Stock</th><th>Close</th><th>Metric</th></tr></thead>
+                <tbody>{matches.map(row => <tr key={row.symbol}>
+                  <th scope="row">{row.symbol}</th><td>₹{row.close?.toFixed(2)}</td>
+                  <td>{row.metric != null ? row.metric.toFixed(2) + result.metric_unit : "—"}</td>
+                </tr>)}</tbody>
+              </table></div>
             )}
             {!!unavailable.length && (
               <details><summary>Unavailable stocks</summary>
-                <ul>{unavailable.map(row => <li key={row.symbol}>{row.symbol} · {row.reason}</li>)}</ul>
+                <table className="tf-facts"><tbody>{unavailable.map(row => <tr key={row.symbol}><th scope="row">{row.symbol}</th><td>{row.reason}</td></tr>)}</tbody></table>
               </details>
             )}
           </section>
@@ -106,16 +109,16 @@ export default function StreakScanners() {
         <article aria-labelledby="streak-scanner-name">
           <h2 id="streak-scanner-name">{scanner.name}</h2>
           <p className="muted">{scanner.category} · {scanner.bias} · {scanner.tier}</p>
-          <dl className="streak-facts">
-            <div><dt>Timeframe</dt><dd>{scanner.timeframe}</dd></div>
-            <div><dt>Universe</dt><dd>{scanner.universe}</dd></div>
-            <div><dt>Minimum candles</dt><dd>{[17, 32].includes(scanner.number) ? 254 : scanner.minBars}</dd></div>
-            <div><dt>Workbook status</dt><dd>{scanner.status}</dd></div>
-          </dl>
+          <table className="tf-facts" aria-label="Details"><tbody>
+            <tr><th scope="row">Timeframe</th><td>{scanner.timeframe}</td></tr>
+            <tr><th scope="row">Universe</th><td>{scanner.universe}</td></tr>
+            <tr><th scope="row">Minimum candles</th><td>{[17, 32].includes(scanner.number) ? 254 : scanner.minBars}</td></tr>
+            <tr><th scope="row">Workbook status</th><td>{scanner.status}</td></tr>
+          </tbody></table>
           <h3>Indicators</h3>
           <p>{scanner.indicators}</p>
           <h3>Scanner conditions</h3>
-          <pre>{scanner.conditions}</pre>
+          <table className="tf-facts"><tbody><tr><th scope="row">Condition</th><td className="tf-rule">{scanner.conditions}</td></tr></tbody></table>
           <h3>Workbook notes</h3>
           <p>{scanner.notes}</p>
           {note && (

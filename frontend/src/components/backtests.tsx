@@ -10,7 +10,6 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleAlert,
-  Database,
   ExternalLink,
   Layers3,
   ListTree,
@@ -520,7 +519,6 @@ export default function Backtests({ onLaunch }: { onLaunch: () => void }) {
       )
     : null;
   const attribution = report ? exits(report.rows) : [];
-  const max = Math.max(1, ...attribution.map((item) => Math.abs(item.net)));
   const curve = useMemo(() => points(report?.equity_curve), [report]);
   const first = curve[0]?.date.slice(0, 10),
     last = curve.at(-1)?.date.slice(0, 10),
@@ -747,55 +745,24 @@ export default function Backtests({ onLaunch }: { onLaunch: () => void }) {
               account to review its results.
             </p>
           )}
-          <div className="kpi-grid">
-            {cards.map(({ label, value, detail, icon: Icon, color }) => (
-              <div className="panel kpi" key={label}>
-                <span>
-                  <Icon size={15} />
-                  {label}
-                </span>
-                <strong className={`mono ${color ?? ""}`}>{value}</strong>
-                <small title={detail}>{detail}</small>
-              </div>
-            ))}
-            <div className="panel kpi">
-              <span>
-                <Database size={15} />
-                Universe Coverage
-              </span>
-              <strong className="mono">
-                {fmt(metrics.included, 0)} <b>/</b>{" "}
-                {fmt(account?.requested_symbols, 0)}
-              </strong>
-              {excluded.length ? (
-                <ContextPopover
-                  className="inline-button warning"
-                  label={
-                    <>
-                      <CircleAlert size={13} />
-                      {excluded.length} excluded
-                    </>
-                  }
-                >
-                  <div className="popover-title">Universe exclusions</div>
-                  <ul className="diagnostic-list">
-                    {excluded.map((item, i) => (
-                      <li key={`${item.symbol}-${i}`}>
-                        <strong>{item.symbol}</strong>
-                        <span>{human(item.reason)}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </ContextPopover>
-              ) : (
-                <small>
-                  {metrics.included === undefined
-                    ? "Coverage unavailable"
-                    : "Included symbols"}
-                </small>
-              )}
-            </div>
-          </div>
+          <section className="panel analytics-card">
+            <h2>Performance summary</h2>
+            <table className="tf-facts" aria-label="Backtest performance">
+              <thead><tr><th>Metric</th><th>Value</th><th>Basis</th></tr></thead>
+              <tbody>
+                {cards.map(({ label, value, detail, color }) => <tr key={label}>
+                  <th scope="row">{label}</th><td className={`mono ${color ?? ""}`}>{value}</td><td>{detail}</td>
+                </tr>)}
+                <tr><th scope="row">Universe coverage</th><td>{fmt(metrics.included, 0)} / {fmt(account?.requested_symbols, 0)}</td>
+                  <td>{excluded.length ? `${excluded.length} excluded` : "Included symbols"}</td></tr>
+              </tbody>
+            </table>
+            {!!excluded.length && <details><summary>Universe exclusions</summary>
+              <table className="tf-facts"><tbody>{excluded.map((item, index) =>
+                <tr key={`${item.symbol}-${index}`}><th scope="row">{item.symbol}</th><td>{human(item.reason)}</td></tr>
+              )}</tbody></table>
+            </details>}
+          </section>
           <div className="analytics-grid">
             <section className="panel analytics-card">
               <div className="section-line">
@@ -831,6 +798,12 @@ export default function Backtests({ onLaunch }: { onLaunch: () => void }) {
                   Equity history is unavailable for this report
                 </div>
               )}
+              {!!curve.length && <details><summary>Equity history table</summary>
+                <div className="table-scroll"><table aria-label="Equity history">
+                  <thead><tr><th>Date</th><th>Equity</th></tr></thead>
+                  <tbody>{curve.map(point => <tr key={point.date}><th scope="row">{point.date}</th><td>{money(point.equity)}</td></tr>)}</tbody>
+                </table></div>
+              </details>}
               {showBenchmark && benchmarkError && (
                 <small className="warning">{benchmarkError}</small>
               )}
@@ -842,35 +815,13 @@ export default function Backtests({ onLaunch }: { onLaunch: () => void }) {
                   <span>Net P&L and trades by recorded exit reason</span>
                 </div>
               </div>
-              <div className="exit-bars">
-                {attribution.length ? (
-                  attribution.map((item) => (
-                    <div className="exit-bar" key={item.reason}>
-                      <div>
-                        <strong title={item.reason}>
-                          {human(item.reason.toLowerCase())}
-                        </strong>
-                        <span className={`mono ${tone(item.net)}`}>
-                          {money(item.net)}
-                        </span>
-                      </div>
-                      <div className="bar-track">
-                        <i
-                          className={item.net < 0 ? "loss" : "gain"}
-                          style={{
-                            width: `${(Math.abs(item.net) / max) * 100}%`,
-                          }}
-                        />
-                      </div>
-                      <small>
-                        {item.count} {item.count === 1 ? "trade" : "trades"}
-                      </small>
-                    </div>
-                  ))
-                ) : (
-                  <div className="chart-placeholder">No exits recorded</div>
-                )}
-              </div>
+              {attribution.length ? <table className="tf-facts" aria-label="Exit attribution">
+                <thead><tr><th>Exit reason</th><th>Net P&amp;L</th><th>Trades</th></tr></thead>
+                <tbody>{attribution.map(item => <tr key={item.reason}>
+                  <th scope="row">{human(item.reason.toLowerCase())}</th>
+                  <td className={`mono ${tone(item.net)}`}>{money(item.net)}</td><td>{item.count}</td>
+                </tr>)}</tbody>
+              </table> : <p>No exits recorded.</p>}
             </section>
           </div>
           <TradeLedger

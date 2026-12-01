@@ -106,16 +106,16 @@ function StrategyCard({
           .join(" · ") || strategy.modes.map(human).join(" · ")}
       </div>
       <p>{strategy.description}</p>
-      <dl>
-        <div>
-          <dt>Entry</dt>
-          <dd>{strategy.entry_rules[0] ?? "Entry criteria pending review."}</dd>
-        </div>
-        <div>
-          <dt>Exit</dt>
-          <dd>{strategy.exit_rules[0] ?? "Exit criteria pending review."}</dd>
-        </div>
-      </dl>
+      <table className="tf-facts" aria-label="Details"><tbody>
+        <tr>
+          <th scope="row">Entry</th>
+          <td>{strategy.entry_rules[0] ?? "Entry criteria pending review."}</td>
+        </tr>
+        <tr>
+          <th scope="row">Exit</th>
+          <td>{strategy.exit_rules[0] ?? "Exit criteria pending review."}</td>
+        </tr>
+      </tbody></table>
       <div className="strategy-actions">
         <div>
           {trend.id === runId && trend.values.length > 1 ? (
@@ -378,20 +378,20 @@ export function Runs() {
                 </select>
                 {run && (
                   <>
-                    <dl>
-                      <div>
-                        <dt>Run ID</dt>
-                        <dd>{run.report?.run_id ?? run.batch_id}</dd>
-                      </div>
-                      <div>
-                        <dt>Registry version</dt>
-                        <dd>{text(run.report?.registry_version)}</dd>
-                      </div>
-                      <div>
-                        <dt>SHA-256</dt>
-                        <dd>{text(run.report?.sha256, "Unavailable")}</dd>
-                      </div>
-                    </dl>
+                    <table className="tf-facts" aria-label="Details"><tbody>
+                      <tr>
+                        <th scope="row">Run ID</th>
+                        <td>{run.report?.run_id ?? run.batch_id}</td>
+                      </tr>
+                      <tr>
+                        <th scope="row">Registry version</th>
+                        <td>{text(run.report?.registry_version)}</td>
+                      </tr>
+                      <tr>
+                        <th scope="row">SHA-256</th>
+                        <td>{text(run.report?.sha256, "Unavailable")}</td>
+                      </tr>
+                    </tbody></table>
                     <div className="row-actions">
                       {(["csv", "xlsx"] as const).map((format) => (
                         <button
@@ -529,24 +529,24 @@ export function Health() {
           <h2>
             <Database size={17} /> Market data
           </h2>
-          <dl>
-            <div>
-              <dt>Core status</dt>
-              <dd>{text(data?.status, error ? "Unavailable" : "Checking…")}</dd>
-            </div>
-            <div>
-              <dt>Last completed NIFTY 50 candle</dt>
-              <dd>
+          <table className="tf-facts" aria-label="Details"><tbody>
+            <tr>
+              <th scope="row">Core status</th>
+              <td>{text(data?.status, error ? "Unavailable" : "Checking…")}</td>
+            </tr>
+            <tr>
+              <th scope="row">Last completed NIFTY 50 candle</th>
+              <td>
                 {regime.sync
                   ? `${ist(regime.sync, true)} · ${data?.status ? "IST" : "Daily"}`
                   : "Unavailable"}
-              </dd>
-            </div>
-            <div>
-              <dt>NIFTY 50 vs 50-EMA</dt>
-              <dd className={`regime-${regime.tone}`}>{regime.label}</dd>
-            </div>
-          </dl>
+              </td>
+            </tr>
+            <tr>
+              <th scope="row">NIFTY 50 vs 50-EMA</th>
+              <td className={`regime-${regime.tone}`}>{regime.label}</td>
+            </tr>
+          </tbody></table>
           {error && <div className="banner danger">{error}</div>}
         </section>
         <section className="panel health-card">
@@ -558,28 +558,28 @@ export function Health() {
               ? `Last recorded backtest · ${run.batch_id}`
               : "Guardrails appear when a completed run is available."}
           </p>
-          <dl>
-            <div>
-              <dt>Cost</dt>
-              <dd>
+          <table className="tf-facts" aria-label="Details"><tbody>
+            <tr>
+              <th scope="row">Cost</th>
+              <td>
                 {number(costs.cost_bps) === undefined
                   ? "—"
                   : `${fmt(costs.cost_bps, 0)} bps`}
-              </dd>
-            </div>
-            <div>
-              <dt>Slippage</dt>
-              <dd>
+              </td>
+            </tr>
+            <tr>
+              <th scope="row">Slippage</th>
+              <td>
                 {number(costs.slippage_bps) === undefined
                   ? "—"
                   : `${fmt(costs.slippage_bps, 0)} bps`}
-              </dd>
-            </div>
-            <div>
-              <dt>Maximum concurrent positions</dt>
-              <dd>{fmt(costs.max_positions, 0)}</dd>
-            </div>
-          </dl>
+              </td>
+            </tr>
+            <tr>
+              <th scope="row">Maximum concurrent positions</th>
+              <td>{fmt(costs.max_positions, 0)}</td>
+            </tr>
+          </tbody></table>
         </section>
       </div>
       <section className="panel diff">

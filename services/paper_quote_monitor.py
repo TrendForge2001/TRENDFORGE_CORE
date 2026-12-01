@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
-from datetime import datetime
+from datetime import datetime, time
 from math import isfinite
 from typing import Any
 from zoneinfo import ZoneInfo
+
+
+LOG = logging.getLogger(__name__)
 
 
 class PaperQuoteMonitor:
@@ -75,6 +79,8 @@ class PaperQuoteMonitor:
         self.last_success_at: str | None = None
         self.last_error_at: str | None = None
         self.last_error: str | None = None
+        self.quote_issues: dict[str, str] = {}
+        self.last_cycle_status = "awaiting_poll"
         self.last_symbols: list[str] = []
         self.last_quotes: dict[str, float] = {}
         self.last_closed: list[dict[str, Any]] = []
@@ -216,11 +222,13 @@ class PaperQuoteMonitor:
 
         symbols = self._open_symbols()
         self.last_symbols = symbols
+        self.quote_issues = {}
 
         if not symbols:
             self.last_quotes = {}
             self.last_closed = []
             self.last_error = None
+            self.last_cycle_status = "idle"
             return {
                 "status": "idle",
                 "symbols": [],
@@ -228,8 +236,36 @@ class PaperQuoteMonitor:
                 "closed": [],
             }
 
+        fetch_partial = getattr(self.quote_provider, "prices_with_failures", None)
+        if callable(fetch_partial):
+            from services.trading_calendar import is_market_day
+
+            local = (
+                current.replace(tzinfo=self.MARKET_TZ)
+                if current.tzinfo is None
+                else current.astimezone(self.MARKET_TZ)
+            )
+            if not is_market_day(local) or not time(9, 15) <= local.time() < time(
+                15, 30
+            ):
+                self.last_error = None
+                self.last_cycle_status = "market_closed"
+                return {"status": "market_closed", "symbols": symbols, "closed": []}
+
         try:
-            quotes = self._fetch_quotes(symbols)
+            if callable(fetch_partial):
+                raw, failures = fetch_partial(
+                    [f"NSE:{s}" for s in symbols], now=current
+                )
+                self.quote_issues = {
+                    key.removeprefix("NSE:"): error.code
+                    for key, error in failures.items()
+                }
+                quotes = self._parse_ltp(raw, symbols)
+                if not quotes:
+                    raise RuntimeError("No fresh Kite quotes for open paper positions")
+            else:
+                quotes = self._fetch_quotes(symbols)
             result = self.paper_service.monitor(
                 quotes,
                 now=current,
@@ -237,7 +273,23 @@ class PaperQuoteMonitor:
         except Exception as exc:
             self.quote_failure_count += 1
             self.last_error_at = current.isoformat()
-            self.last_error = f"{type(exc).__name__}: {exc}"
+            if callable(fetch_partial):
+                from providers.kite_diagnostics import session_failure
+
+                code = session_failure(exc)["code"]
+                self.last_error = (
+                    "No fresh Kite quotes for open paper positions"
+                    if self.quote_issues
+                    else f"Paper monitor failed ({code})"
+                )
+                LOG.warning(
+                    "paper_quote_monitor failed code=%s coverage=%s",
+                    code,
+                    self.quote_issues,
+                )
+            else:
+                self.last_error = f"{type(exc).__name__}: {exc}"
+            self.last_cycle_status = "error"
             self._notify_failure(self.last_error)
             raise
 
@@ -262,12 +314,20 @@ class PaperQuoteMonitor:
         self.quote_success_count += 1
         self.closed_count += len(closed)
         self.last_success_at = current.isoformat()
-        self.last_error = None
+        self.last_error = (
+            "Fresh quotes missing for some positions" if self.quote_issues else None
+        )
+        if self.quote_issues:
+            self.quote_failure_count += 1
+            self.last_error_at = current.isoformat()
+            LOG.warning("paper_quote_monitor partial coverage=%s", self.quote_issues)
+        self.last_cycle_status = "partial" if self.quote_issues else "monitored"
         self.last_quotes = dict(quotes)
         self.last_closed = closed
 
         return {
-            "status": "monitored",
+            "status": self.last_cycle_status,
+            "quote_issues": dict(self.quote_issues),
             "symbols": symbols,
             "quotes": quotes,
             "closed": closed,
@@ -304,7 +364,7 @@ class PaperQuoteMonitor:
                 if self.enabled:
                     try:
                         result = await asyncio.to_thread(self.tick)
-                        if result.get("status") == "monitored":
+                        if result.get("status") in {"monitored", "partial"}:
                             delay = self.poll_interval_seconds
                     except Exception:
                         delay = self.poll_interval_seconds
@@ -368,6 +428,8 @@ class PaperQuoteMonitor:
             "last_success_at": self.last_success_at,
             "last_error_at": self.last_error_at,
             "last_error": self.last_error,
+            "last_cycle_status": self.last_cycle_status,
+            "quote_issues": dict(self.quote_issues),
             "last_symbols": list(self.last_symbols),
             "last_quotes": dict(self.last_quotes),
             "last_closed": list(self.last_closed),

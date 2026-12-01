@@ -1,5 +1,6 @@
 "use client";
 
+import { DataTable, Facts } from "./ui/data-table";
 import { useEffect, useState, type FormEvent } from "react";
 import { useWorkspace } from "./workspace-state";
 
@@ -103,7 +104,10 @@ export default function KiteWindow() {
       <div><button className="button primary" disabled={busy}>Unlock Kite window</button></div>
     </form> : <>
       <section className="panel streak-catalog">
-        <p>Session {account?.status ?? "unavailable"} · {account?.authenticated ? "Authenticated" : account?.diagnostic?.message ?? "Authentication unavailable"}</p>
+        <Facts label="Kite session" rows={[
+          ["Session", account?.status ?? "Unavailable"],
+          ["Authentication", account?.authenticated ? "Authenticated" : account?.diagnostic?.message ?? "Unavailable"],
+        ]} />
         <div className="paper-tabs">
           <button className="button" disabled={busy} onClick={() => void action(async () => setAccount(await read<Account>("workspace/kite-session", { headers: headers() })))}>Refresh Kite session</button>
           <button className="button" disabled={busy} onClick={() => inspect("workspace/kite-network-readiness?probe=true")}>Check outbound IP</button>
@@ -121,7 +125,7 @@ export default function KiteWindow() {
             <div><button className="button" disabled={busy}>Preview with fresh quote</button></div>
           </form>
         </details>
-        {details != null && <pre>{JSON.stringify(details, null, 2)}</pre>}
+        {details != null && <DataTable label="Kite diagnostics" value={details} />}
       </section>
       <section className="panel streak-catalog">
         <h2>Manual live order</h2><p>NSE delivery limit orders. AMO runs 16:00–08:58 IST, with maintenance from 01:00–05:30 IST.</p>
@@ -150,7 +154,7 @@ export default function KiteWindow() {
         <label>Account view <select value={book} onChange={event => setBook(event.target.value)}>
           {["Holdings", "Net positions", "Day positions", "Orders", "Margins"].map(name => <option key={name}>{name}</option>)}
         </select></label>
-        {book === "Margins" ? <pre>{JSON.stringify(account?.margins ?? {}, null, 2)}</pre>
+        {book === "Margins" ? <DataTable label="Kite margins" value={account?.margins} />
         : rows?.length ? <div className="table-scroll"><table>
           <thead><tr>{["Symbol", "Quantity", "Price", "P&L / Status"].map(label => <th key={label}>{label}</th>)}</tr></thead>
           <tbody>{rows.map((row, i) => <tr key={i}>
