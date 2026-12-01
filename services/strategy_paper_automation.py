@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
 import re
 import threading
 from collections.abc import Callable
@@ -84,7 +85,19 @@ class StrategyPaperAutomation:
         self._last_checked_at: str | None = None
         self._persistence_error = False
         self._resume_required = False
+        self._allowed_strategy_ids: tuple[str, ...] | None = None
         try:
+            allowed = self._executable_strategy_ids()
+            configured = os.getenv("TRENDFORGE_PAPER_STRATEGY_IDS")
+            if configured is not None:
+                self._allowed_strategy_ids = ()
+                configured_ids = tuple(
+                    dict.fromkeys(value.strip() for value in configured.split(","))
+                )
+                if not set(configured_ids).issubset(allowed):
+                    raise ValueError("Invalid configured paper strategies")
+                self._allowed_strategy_ids = configured_ids
+                self._strategy_ids = list(configured_ids)
             saved = repository.load_state(self.CONFIG_KEY)
             config = saved.get("payload", {}) if isinstance(saved, dict) else {}
             self._resume_required = config.get("enabled") is True
@@ -98,11 +111,6 @@ class StrategyPaperAutomation:
             if type(config.get("assume_short_borrow", False)) is not bool:
                 raise ValueError("Invalid saved paper short assumption")
             self._assume_short_borrow = config.get("assume_short_borrow", False)
-            allowed = {
-                row["strategy_id"]
-                for row in list_strategies()
-                if row["paper_eligible"] and not requires_review(row["strategy_id"])
-            }
             if restored_universe not in {"NIFTY 100", "NIFTY 200", "NIFTY 500"}:
                 raise ValueError("Invalid persisted paper universe")
             if restored_symbols is not None and (
@@ -128,7 +136,9 @@ class StrategyPaperAutomation:
             self._universe, self._symbols, self._strategy_ids = (
                 restored_universe,
                 restored_symbols,
-                restored_ids,
+                self._strategy_ids
+                if self._allowed_strategy_ids is not None
+                else restored_ids,
             )
         except Exception:
             self._persistence_error = True
@@ -139,6 +149,14 @@ class StrategyPaperAutomation:
         self.staged = StagedPaperExecution(
             bridge.paper_auto_entry, repository, quote_provider
         )
+
+    @staticmethod
+    def _executable_strategy_ids() -> set[str]:
+        return {
+            row["strategy_id"]
+            for row in list_strategies()
+            if row["paper_eligible"] and not requires_review(row["strategy_id"])
+        }
 
     def _now(self) -> datetime:
         value = self.clock()
@@ -184,6 +202,15 @@ class StrategyPaperAutomation:
             ):
                 raise ValueError("A newer paper control command superseded this start")
         if enabled:
+            if self._allowed_strategy_ids == ():
+                raise ValueError("Configured paper strategy scope is invalid")
+            if self._allowed_strategy_ids is not None:
+                if strategy_ids is None:
+                    strategy_ids = list(self._allowed_strategy_ids)
+                elif not set(strategy_ids).issubset(self._allowed_strategy_ids):
+                    raise ValueError(
+                        "Requested paper strategies are outside the configured scope"
+                    )
             if universe not in {"NIFTY 100", "NIFTY 200", "NIFTY 500"}:
                 raise ValueError("Unsupported paper validation universe")
             if symbols is not None:
@@ -205,11 +232,7 @@ class StrategyPaperAutomation:
                     )
             if strategy_ids is not None:
                 strategy_ids = list(dict.fromkeys(strategy_ids))
-                executable = {
-                    row["strategy_id"]
-                    for row in list_strategies()
-                    if row["paper_eligible"] and not requires_review(row["strategy_id"])
-                }
+                executable = self._executable_strategy_ids()
                 if not strategy_ids or not set(strategy_ids).issubset(executable):
                     raise ValueError("Paper strategy is retired or requires review")
         research_policy = None
@@ -488,6 +511,9 @@ class StrategyPaperAutomation:
             "target_strategy_ids": list(strategy_ids)
             if strategy_ids is not None
             else None,
+            "allowed_strategy_ids": list(self._allowed_strategy_ids)
+            if self._allowed_strategy_ids is not None
+            else None,
             "poll_seconds": 15,
             "max_target_symbols": MAX_SCAN_SYMBOLS,
             "scan_batch_size": SCAN_BATCH_SIZE,
@@ -509,7 +535,11 @@ class StrategyPaperAutomation:
                     "name": row["name"],
                     "modes": row["modes"],
                     "direction": row.get("direction", "LONG"),
-                    "paper_eligible": row["paper_eligible"],
+                    "paper_eligible": row["paper_eligible"]
+                    and (
+                        self._allowed_strategy_ids is None
+                        or row["strategy_id"] in self._allowed_strategy_ids
+                    ),
                     "entry_policy": "validated_next_candle_paper_trigger"
                     if row.get("family") == "ema_pivot_research"
                     else "review_required"

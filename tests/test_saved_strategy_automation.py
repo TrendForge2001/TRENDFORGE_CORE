@@ -152,6 +152,32 @@ def test_default_off_and_restart_never_resumes_entries():
     assert not restarted.scans
 
 
+def test_deployment_strategy_scope_caps_defaults_and_explicit_starts(monkeypatch):
+    env = build()
+    all_ids = sorted(env.service._executable_strategy_ids())
+    selected = all_ids[:3]
+    env.service.configure(True, strategy_ids=all_ids)
+    monkeypatch.setenv("TRENDFORGE_PAPER_STRATEGY_IDS", ",".join(selected))
+    service = build(repo=env.repo).service
+    status = service.status()
+    assert status["enabled"] is False
+    assert status["target_strategy_ids"] == selected
+    assert {
+        row["strategy_id"] for row in status["strategies"] if row["paper_eligible"]
+    } == set(selected)
+    with pytest.raises(ValueError, match="outside the configured scope"):
+        service.configure(True, strategy_ids=all_ids)
+    assert service.configure(True)["target_strategy_ids"] == selected
+
+
+def test_invalid_deployment_strategy_scope_blocks_start(monkeypatch):
+    monkeypatch.setenv("TRENDFORGE_PAPER_STRATEGY_IDS", "unknown")
+    service = build().service
+    assert not any(row["paper_eligible"] for row in service.status()["strategies"])
+    with pytest.raises(ValueError, match="Configured paper strategy scope is invalid"):
+        service.configure(True)
+
+
 def test_all_saved_strategies_are_considered_and_slots_are_claimed_once():
     env = build()
     env.service.configure(True)
