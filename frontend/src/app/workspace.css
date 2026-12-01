@@ -417,3 +417,23 @@ select option {background:var(--surface);color:var(--text)}
 .tf-facts th[scope="row"] {width:38%}
 .tf-facts td small {display:block;color:var(--muted);margin-top:3px}
 .tf-facts .tf-rule {white-space:pre-wrap}
+
+.paper-ledger-scroll {min-height:0;border:1px solid var(--line);border-radius:8px}
+.paper-ledger-scroll:focus-visible {outline:2px solid var(--green);outline-offset:2px}
+.paper-ledger {width:100%;min-width:1090px;border-collapse:separate;border-spacing:0;text-align:left;font-variant-numeric:tabular-nums}
+.paper-ledger caption {text-align:left;padding:10px 12px;font-weight:700;background:var(--raised)}
+.paper-ledger th,.paper-ledger td {padding:8px 10px;white-space:nowrap;border-bottom:1px solid var(--line-soft)}
+.paper-ledger thead th {position:sticky;top:0;z-index:1;background:var(--raised);color:var(--muted)}
+.paper-ledger tbody tr:nth-child(even) {background:var(--rail)}
+.paper-ledger tbody th {font-weight:700}
+.paper-ledger tbody th small {display:block;color:var(--muted);font-weight:400}
+.paper-ledger [data-numeric="true"] {text-align:right}
+.streak-grid {align-items:start}
+.streak-card {min-width:0}
+.streak-card details {margin-top:10px}
+.streak-card .tf-facts td {white-space:normal}
+.streak-card .tf-facts .tf-rule {white-space:pre-wrap}
+.streak-match-scroll {min-height:0;margin-top:8px}
+.streak-match-table {width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums}
+.streak-match-table th,.streak-match-table td {padding:6px;border-bottom:1px solid var(--line-soft)}
+.streak-match-table th:not(:first-child),.streak-match-table td {text-align:right}

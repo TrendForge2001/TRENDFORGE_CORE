@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import scanners from "@/lib/streak-scanners.json";
 import { Facts } from "./ui/data-table";
 import { useWorkspace } from "./workspace-state";
@@ -23,112 +23,111 @@ const reviewNotes: Partial<Record<number, string>> = {
   37: "This 15-minute scanner needs the previous completed daily session’s high, low and close.",
 };
 
+type Scanner = (typeof scanners)[number];
+type ScannerRun = { result?: ScanResult; error?: string };
+
+function ScanResults({ result, daily }: { result: ScanResult; daily: boolean }) {
+  const matches = result.rows.filter(row => row.status === "match");
+  const unavailable = result.rows.filter(row => row.status === "unavailable");
+  const stamp = new Date(result.candle_at);
+  const date = stamp.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" });
+  const time = stamp.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" });
+  return (
+    <section aria-label="Scan results" aria-live="polite">
+      <h3>Scan results</h3>
+      <Facts label="Scan totals" rows={[
+        ["Matches", matches.length],
+        ["No match", result.rows.length - matches.length - unavailable.length],
+        ["Unavailable", unavailable.length],
+        ["Completed candle", daily ? date : `${date} ${time} IST`],
+      ]} />
+      {matches.length > 0 && (
+        <div className="table-scroll streak-match-scroll"><table className="streak-match-table" aria-label="Streak scanner matches">
+          <thead><tr><th scope="col">Stock</th><th scope="col">Close</th><th scope="col">Metric</th></tr></thead>
+          <tbody>{matches.map(row => <tr key={row.symbol}>
+            <th scope="row">{row.symbol}</th><td>{row.close != null ? `₹${row.close.toFixed(2)}` : "—"}</td>
+            <td>{row.metric != null ? row.metric.toFixed(2) + result.metric_unit : "—"}</td>
+          </tr>)}</tbody>
+        </table></div>
+      )}
+      {!!unavailable.length && (
+        <details><summary>Unavailable stocks</summary>
+          <Facts label="Unavailable stocks" rows={unavailable.map(row => [row.symbol, row.reason])} />
+        </details>
+      )}
+    </section>
+  );
+}
+
 export default function StreakScanners() {
   const { read } = useWorkspace();
-  const [running, setRunning] = useState(false);
-  const [result, setResult] = useState<ScanResult | null>(null);
-  const [error, setError] = useState("");
-  const [selected, setSelected] = useState(scanners[0].id);
-  const scanner = scanners.find((candidate) => candidate.id === selected) ?? scanners[0];
-  const note = reviewNotes[scanner.number];
+  const active = useRef<string | null>(null);
+  const [running, setRunning] = useState<string | null>(null);
+  const [runs, setRuns] = useState<Record<string, ScannerRun>>({});
 
-  async function run() {
-    setRunning(true);
-    setError("");
-    setResult(null);
+  async function run(scanner: Scanner) {
+    if (active.current) return;
+    active.current = scanner.id;
+    setRunning(scanner.id);
+    setRuns(previous => ({ ...previous, [scanner.id]: {} }));
     try {
-      setResult(await read<ScanResult>(`workbench/streak-scan/${scanner.id}`, {
+      const result = await read<ScanResult>(`workbench/streak-scan/${scanner.id}`, {
         method: "POST",
         body: "{}",
-      }));
+      });
+      setRuns(previous => ({ ...previous, [scanner.id]: { result } }));
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Unable to run scanner.");
+      const error = failure instanceof Error ? failure.message : "Unable to run scanner.";
+      setRuns(previous => ({ ...previous, [scanner.id]: { error } }));
     } finally {
-      setRunning(false);
+      active.current = null;
+      setRunning(null);
     }
   }
-  const matches = result?.rows.filter(row => row.status === "match") ?? [];
-  const unavailable = result?.rows.filter(row => row.status === "unavailable") ?? [];
 
   return (
     <>
       <header className="page-heading">
         <div>
           <h1>Streak Scanners</h1>
-          <a href="/app/workbench/strategy-basket/">Open EMA and pivot strategy basket</a>
           <p>{scanners.length} Nifty 50 scanners using completed Kite candles.</p>
         </div>
+        <a className="button" href="/app/workbench/strategy-basket/">Open EMA and pivot strategy basket</a>
       </header>
-      <section className="panel streak-catalog">
-        <label htmlFor="streak-scanner">Scanner</label>
-        <select
-          id="streak-scanner"
-          value={selected}
-          disabled={running}
-          onChange={(event) => {
-            setSelected(event.target.value);
-            setResult(null);
-            setError("");
-          }}
-        >
-          {scanners.map(({ id, name, timeframe }) => (
-            <option value={id} key={id}>{name} · {timeframe}</option>
-          ))}
-        </select>
-
-        <div><button className="button primary" type="button" onClick={run} disabled={running}>
-          {running ? "Scanning Nifty 50…" : "Run scanner"}
-        </button></div>
-        {running && <p role="status">Fetching completed candles from Kite…</p>}
-        {error && <p role="alert" className="negative">{error}</p>}
-        {result && (
-          <section aria-label="Scan results" aria-live="polite">
-            <h2>Scan results</h2>
-            <Facts label="Scan totals" rows={[
-              ["Matches", matches.length],
-              ["No match", result.rows.length - matches.length - unavailable.length],
-              ["Unavailable", unavailable.length],
-              ["Completed candle", new Date(result.candle_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) + " IST"],
-            ]} />
-            {matches.length > 0 && (
-              <div className="table-scroll"><table aria-label="Streak scanner matches">
-                <thead><tr><th>Stock</th><th>Close</th><th>Metric</th></tr></thead>
-                <tbody>{matches.map(row => <tr key={row.symbol}>
-                  <th scope="row">{row.symbol}</th><td>₹{row.close?.toFixed(2)}</td>
-                  <td>{row.metric != null ? row.metric.toFixed(2) + result.metric_unit : "—"}</td>
-                </tr>)}</tbody>
-              </table></div>
-            )}
-            {!!unavailable.length && (
-              <details><summary>Unavailable stocks</summary>
-                <table className="tf-facts"><tbody>{unavailable.map(row => <tr key={row.symbol}><th scope="row">{row.symbol}</th><td>{row.reason}</td></tr>)}</tbody></table>
+      <div className="strategy-grid streak-grid">
+        {scanners.map(scanner => {
+          const runState = runs[scanner.id];
+          const note = reviewNotes[scanner.number];
+          const heading = `streak-${scanner.id}`;
+          return (
+            <article className="panel strategy-card streak-card" key={scanner.id} aria-labelledby={heading}>
+              <div className="section-line"><span className="small-tag">{scanner.timeframe}</span><span className="small-tag">{scanner.bias}</span></div>
+              <h2 id={heading}>{scanner.name}</h2>
+              <p className="muted">{scanner.category}</p>
+              <div><button className="button primary" type="button" aria-label={`Run ${scanner.name}`}
+                onClick={() => void run(scanner)} disabled={running !== null}>
+                {running === scanner.id ? "Scanning Nifty 50…" : "Run scanner"}
+              </button></div>
+              <details>
+                <summary>Scanner rules</summary>
+                <Facts label="Scanner rules" rows={[
+                  ["Tier", scanner.tier],
+                  ["Universe", scanner.universe],
+                  ["Minimum candles", [17, 32].includes(scanner.number) ? 254 : scanner.minBars],
+                  ["Workbook status", scanner.status],
+                  ["Indicators", scanner.indicators],
+                  ["Conditions", <span className="tf-rule">{scanner.conditions}</span>],
+                  ["Workbook notes", scanner.notes],
+                  ...(note ? [["TrendForge review", note] as [string, string]] : []),
+                ]} />
               </details>
-            )}
-          </section>
-        )}
-        <article aria-labelledby="streak-scanner-name">
-          <h2 id="streak-scanner-name">{scanner.name}</h2>
-          <p className="muted">{scanner.category} · {scanner.bias} · {scanner.tier}</p>
-          <table className="tf-facts" aria-label="Details"><tbody>
-            <tr><th scope="row">Timeframe</th><td>{scanner.timeframe}</td></tr>
-            <tr><th scope="row">Universe</th><td>{scanner.universe}</td></tr>
-            <tr><th scope="row">Minimum candles</th><td>{[17, 32].includes(scanner.number) ? 254 : scanner.minBars}</td></tr>
-            <tr><th scope="row">Workbook status</th><td>{scanner.status}</td></tr>
-          </tbody></table>
-          <h3>Indicators</h3>
-          <p>{scanner.indicators}</p>
-          <h3>Scanner conditions</h3>
-          <table className="tf-facts"><tbody><tr><th scope="row">Condition</th><td className="tf-rule">{scanner.conditions}</td></tr></tbody></table>
-          <h3>Workbook notes</h3>
-          <p>{scanner.notes}</p>
-          {note && (
-            <>
-              <h3>TrendForge review</h3>
-              <p className="warning">{note}</p>
-            </>
-          )}
-        </article>
-      </section>
+              {running === scanner.id && <p role="status">Fetching completed candles from Kite…</p>}
+              {runState?.error && <p role="alert" className="negative">{runState.error}</p>}
+              {runState?.result && <ScanResults result={runState.result} daily={scanner.timeframe === "Day"} />}
+            </article>
+          );
+        })}
+      </div>
     </>
   );
 }

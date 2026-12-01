@@ -13,7 +13,7 @@ type Snapshot = {
   summary: { realized_pnl: number; closed_fills: number };
 };
 type Automation = {
-  enabled: boolean; worker_running: boolean; blockers: string[];
+  enabled: boolean; worker_running: boolean; blockers: string[]; resume_required?: boolean;
   phase: string; universe: string; admission_mode: "validated" | "research";
   assume_short_borrow: boolean;
   target_symbols: string[] | null; target_strategy_ids: string[] | null;
@@ -36,16 +36,25 @@ const fields = [
 function Trades({ rows, closed }: { rows: Trade[]; closed: boolean }) {
   if (!rows.length) return <p className="muted">{closed ? "No closed fills for this period." : "No open paper positions."}</p>;
   return (
-    <div className="table-scroll">
-      <table>
+    <div className="table-scroll paper-ledger-scroll" role="region" tabIndex={0}
+      aria-label={closed ? "Scrollable closed paper fills" : "Scrollable open paper positions"}>
+      <table className="paper-ledger">
         <caption>{closed ? "Closed paper fills" : "Open paper positions"}</caption>
-        <thead><tr><th scope="col">Stock</th>{fields.map(([label]) => <th scope="col" key={label}>{label}</th>)}</tr></thead>
+        <thead><tr><th scope="col">Stock</th>{fields.map(([label]) => <th scope="col" key={label} data-numeric={label !== "Exchange" && label !== "Segment"}>{label}</th>)}</tr></thead>
         <tbody>{rows.map((row, index) => (
           <tr key={`${row.symbol}-${row.id ?? index}-${index}`}>
             <th scope="row">{row.symbol}{closed && <small>{row.closed_at ?? row.realized_at}</small>}</th>
             {fields.map(([label, ...keys]) => {
-              const value = keys.map(key => row[key]).find(item => item != null);
-              return <td key={label}>{typeof value === "number" && label !== "Qty" ? money(value) : value ?? "—"}</td>;
+              const reported = keys.map(key => row[key]).find(item => item != null);
+              const exchange = row.exchange || String(row.symbol ?? "").split(":").slice(0, -1)[0] || "NSE";
+              const value = label === "Exchange" ? exchange
+                : label === "Segment" ? (reported || (["NSE", "BSE"].includes(String(exchange)) ? "EQ" : undefined))
+                : (["LTP", "Open price", "Close price", "Target", "Stoploss"].includes(label) && reported === 0)
+                  ? undefined : reported;
+              const numeric = label !== "Exchange" && label !== "Segment";
+              return <td key={label} data-numeric={numeric}>
+                {typeof value === "number" && label !== "Qty" ? money(value) : value ?? "—"}
+              </td>;
             })}
           </tr>
         ))}</tbody>
@@ -182,7 +191,7 @@ export default function PaperTools() {
         {view !== "readiness" && !snapshot && !errors.length && <p role="status">Loading paper ledger…</p>}
         {view === "readiness" && <>
           <Facts label="Paper trading readiness" rows={[
-            ["Automation", automation ? (automation.enabled ? "On" : "Off") : "Unavailable"],
+            ["Automation", automation ? (automation.enabled ? "On" : automation.resume_required ? "Resume required after restart" : "Off") : "Unavailable"],
             ["Worker", automation ? (automation.worker_running ? "Running" : "Stopped") : "Unavailable"],
             ["Exit monitor", monitor ? (monitor.running ? "Running" : "Stopped") : "Unavailable"],
             ["Latest monitor cycle", human(monitor?.last_cycle_status ?? "unavailable")],
