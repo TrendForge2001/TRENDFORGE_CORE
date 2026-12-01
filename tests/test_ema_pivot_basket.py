@@ -11,7 +11,10 @@ def test_filters_then_pivot_and_reward_room(monkeypatch):
     )
     assert ema_pivot_basket.evaluate(bars)["status"] == "ema_filtered"
     bars.iloc[-1, bars.columns.get_loc("close")] = 100.5
-    assert ema_pivot_basket.evaluate(bars)["status"] == "momentum_filtered"
+    filtered = ema_pivot_basket.evaluate(bars)
+    assert filtered["status"] == "momentum_filtered"
+    assert filtered["rsi_passed"] and not filtered["volume_passed"]
+    assert filtered["volume_ma20"] == 100
     bars.iloc[-1, bars.columns.get_loc("volume")] = 200
     assert ema_pivot_basket.evaluate(bars)["status"] == "unavailable"
 
