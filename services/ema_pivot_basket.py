@@ -51,13 +51,19 @@ def evaluate(bars):
     rsi = float(wilder_rsi14(prices).iat[-1])
     average_volume = float(bars["volume"].iloc[-20:].mean())
     volume = float(bars["volume"].iat[-1])
-    if not (rsi > 50 and average_volume > 0 and volume > average_volume):
-        return {"status": "momentum_filtered"}
+    rsi_passed = rsi > 50
+    volume_passed = average_volume > 0 and volume > average_volume
     item = {
         "signal_close": close,
         "rsi": rsi,
-        "volume_multiple": volume / average_volume,
+        "volume": volume,
+        "volume_ma20": average_volume,
+        "volume_multiple": volume / average_volume if average_volume > 0 else None,
+        "rsi_passed": rsi_passed,
+        "volume_passed": volume_passed,
     }
+    if not (rsi_passed and volume_passed):
+        return {**item, "status": "momentum_filtered"}
     pivots = annual_levels(bars).get(bars.index[-1].year)
     if not pivots:
         return {

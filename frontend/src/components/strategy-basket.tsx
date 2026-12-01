@@ -9,7 +9,9 @@ type Scope = { count: number; page_size: number; revision: string; candle_at: st
 type Candidate = {
   symbol: string; name?: string; status: string; entry?: number; exit?: number; stop_reference?: number;
   second_exit?: number; final_exit?: number; ltp?: number | null; ltp_at?: string | null;
-  reason?: string; first_target_r?: number;
+  reason?: string; first_target_r?: number; pivot?: number;
+  rsi?: number; volume?: number; volume_ma20?: number; volume_multiple?: number | null;
+  rsi_passed?: boolean; volume_passed?: boolean;
 };
 type SavedRun = { id: string; scope: Scope; rows: Candidate[] };
 const price = (value?: number | null) => value == null ? "—" : money(value);
@@ -78,6 +80,13 @@ export default function StrategyBasket() {
   const visible = showPrevious && previous ? previous.rows : rows;
   const selected = visible.filter(row => ["wait", "candidate"].includes(row.status));
   const unavailable = visible.filter(row => row.status === "unavailable");
+  const stages = {
+    ema: visible.filter(row => row.status === "momentum_filtered" || row.rsi != null).length,
+    rsi: visible.filter(row => row.rsi_passed === true || (row.rsi_passed == null && row.rsi != null && row.rsi > 50)).length,
+    volume: visible.filter(row => row.rsi != null && row.status !== "momentum_filtered").length,
+    pivot: selected.filter(row => row.status === "candidate").length,
+  };
+  const priorMomentumEvidenceMissing = visible.some(row => row.status === "momentum_filtered" && row.rsi_passed == null);
   return <>
     <header className="page-heading"><div><h1>Strategy Basket</h1><p>Nifty Total Market · Daily EMA 20/50 and yearly Fibonacci pivots</p></div></header>
     <section className="panel streak-catalog">
@@ -102,11 +111,27 @@ export default function StrategyBasket() {
         {showPrevious ? "Show current scan" : "Show last completed basket"}
       </button>}
       {showPrevious && previous && <p>Showing completed basket for {previous.scope.candle_at}.</p>}
-      {!!selected.length && <div className="table-scroll"><table>
-        <thead><tr>{["Stock", "LTP", "Entry reference", "First exit", "R2 / R3", "Stop reference", "R to R1", "Status"].map(label => <th key={label}>{label}</th>)}</tr></thead>
+      {!!visible.length && <section aria-label="Scan stage results">
+        <h2>Filter stages</h2>
+        <table className="tf-facts" aria-label="Strategy basket filter stages">
+          <thead><tr><th scope="col">Stage</th><th scope="col">Rule</th><th scope="col">Stocks passed</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">EMA proximity</th><td>Within 1% above EMA-20 and EMA-50</td><td>{stages.ema}</td></tr>
+            <tr><th scope="row">RSI</th><td>Wilder RSI-14 above 50</td><td>{priorMomentumEvidenceMissing ? "Available on a fresh scan" : stages.rsi}</td></tr>
+            <tr><th scope="row">Volume</th><td>Volume above SMA-20 after the RSI filter</td><td>{stages.volume}</td></tr>
+            <tr><th scope="row">Pivot plan</th><td>Daily reclaim and at least 2R to yearly R1</td><td>{stages.pivot}</td></tr>
+          </tbody>
+        </table>
+      </section>}
+      {!!selected.length && <div className="table-scroll paper-ledger-scroll" tabIndex={0} role="region" aria-label="Scrollable strategy basket results"><table className="paper-ledger">
+        <thead><tr>{["Stock", "LTP", "RSI-14", "Volume / MA-20", "Entry pivot", "Entry reference", "First exit", "R2 / R3", "Stop reference", "R to R1", "Status"].map(label => <th key={label}>{label}</th>)}</tr></thead>
         <tbody>{selected.map(row => <tr key={row.symbol}>
           <th scope="row">{row.symbol}{row.name && row.name !== row.symbol && <small>{row.name}</small>}</th><td title={row.ltp_at ?? undefined}>{price(row.ltp)}</td>
-          <td>{price(row.entry)}</td><td>{price(row.exit)}</td><td>{price(row.second_exit)} / {price(row.final_exit)}</td>
+          <td>{row.rsi?.toFixed(2) ?? "—"}</td>
+          <td>{row.volume_multiple == null ? "—" : `${row.volume_multiple.toFixed(2)}×`}
+            {row.volume != null && row.volume_ma20 != null && <small>{Math.round(row.volume).toLocaleString("en-IN")} / {Math.round(row.volume_ma20).toLocaleString("en-IN")}</small>}
+          </td>
+          <td>{price(row.pivot)}</td><td>{price(row.entry)}</td><td>{price(row.exit)}</td><td>{price(row.second_exit)} / {price(row.final_exit)}</td>
           <td>{price(row.stop_reference)}</td><td>{row.first_target_r == null ? "—" : row.first_target_r.toFixed(2)}</td>
           <td>{row.status === "candidate" ? "Ready for review" : row.reason}</td>
         </tr>)}</tbody>
