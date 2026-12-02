@@ -85,6 +85,7 @@ class StrategyPaperAutomation:
         self._last_checked_at: str | None = None
         self._persistence_error = False
         self._resume_required = False
+        self._basket_stopped_at = None
         self._allowed_strategy_ids: tuple[str, ...] | None = None
         try:
             allowed = self._executable_strategy_ids()
@@ -101,6 +102,10 @@ class StrategyPaperAutomation:
             saved = repository.load_state(self.CONFIG_KEY)
             config = saved.get("payload", {}) if isinstance(saved, dict) else {}
             self._resume_required = config.get("enabled") is True
+            if config.get("basket_stopped_at"):
+                self._basket_stopped_at = datetime.fromisoformat(
+                    config["basket_stopped_at"]
+                )
             self._admission_mode = config.get("admission_mode", "validated")
             if self._admission_mode not in {"validated", "research"}:
                 raise ValueError("Invalid saved paper admission mode")
@@ -265,6 +270,7 @@ class StrategyPaperAutomation:
                 self._enabled = False
                 self._generation += 1
                 self._phase = "off"
+                self._basket_stopped_at = self._now()
                 try:
                     self.staged.cancel()
                 except Exception:
@@ -288,6 +294,9 @@ class StrategyPaperAutomation:
                         if enabled
                         else self._assume_short_borrow,
                         "updated_at": self._now().isoformat(),
+                        "basket_stopped_at": self._basket_stopped_at.isoformat()
+                        if self._basket_stopped_at
+                        else None,
                     },
                 )
             except Exception:
@@ -469,7 +478,14 @@ class StrategyPaperAutomation:
                 self._symbols,
                 self._strategy_ids,
             )
+        from services import basket_paper_handoff
+
         blockers = self._blockers()
+        basket_handoff = (
+            basket_paper_handoff.status(self.repository, self._basket_stopped_at)
+            if basket_paper_handoff.enabled()
+            else None
+        )
         research_start = None
         research_current = False
         if admission_mode == "research":
@@ -498,6 +514,7 @@ class StrategyPaperAutomation:
             "research_policy": research_policy,
             "research_policy_current": research_current,
             "research_start": research_start,
+            "basket_handoff": basket_handoff,
             "control_generation": generation,
             "phase": "blocked" if enabled and blockers else phase,
             "blockers": blockers,
@@ -956,6 +973,58 @@ class StrategyPaperAutomation:
             admission_guard=lambda candidate: self._admit(generation, candidate),
         )
 
+    def _poll_basket(self):
+        from services import basket_paper_handoff
+
+        if not basket_paper_handoff.enabled():
+            return
+        with self._control:
+            if not self._enabled or self._stopping:
+                return
+            generation, stopped_at = self._generation, self._basket_stopped_at
+        if self._blockers():
+            return
+
+        def guard(candidate):
+            now = self._now()
+            with self._control:
+                if (
+                    not self._enabled
+                    or self._stopping
+                    or self._generation != generation
+                ):
+                    return False
+            if self._admission_mode == "research" and not research.current(
+                self._research_policy,
+                self.bridge.paper_auto_entry,
+                self.validation_getter(),
+            ):
+                return False
+            if not is_market_day(now) or not time(9, 30) <= now.time() < time(14, 45):
+                return False
+            if candidate is None:
+                return True
+            from services.streak_scans import _expected_bar
+
+            age = (
+                now - datetime.fromisoformat(candidate["automation_quote_at"])
+            ).total_seconds()
+            return (
+                -5 <= age <= self.quotes.max_age_seconds
+                and candidate["entry_bar_at"]
+                == _expected_bar(now, "1d").date().isoformat()
+            )
+
+        if guard(None):
+            basket_paper_handoff.deliver(
+                self.repository,
+                self.bridge.paper_auto_entry,
+                self.quotes,
+                now=self._now(),
+                stopped_at=stopped_at,
+                guard=guard,
+            )
+
     async def _trigger_loop(self):
         while not self._stop.is_set():
             try:
@@ -967,6 +1036,10 @@ class StrategyPaperAutomation:
                     "pending_count": len(self.staged.pending),
                     "events": [{"status": "trigger_poll_unavailable"}],
                 }
+            try:
+                await asyncio.to_thread(self._poll_basket)
+            except Exception:
+                LOG.warning("basket_paper_handoff_unavailable")
             with suppress(TimeoutError):
                 await asyncio.wait_for(self._stop.wait(), timeout=15)
 

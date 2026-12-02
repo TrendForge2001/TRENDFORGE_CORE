@@ -41,7 +41,7 @@ export default function StrategyBasket() {
     return () => { controller.abort(); current.current?.abort(); };
   }, [read]);
 
-  async function scan(resume = false) {
+  async function scan(resume = false, sendToPaper = false) {
     if (current.current) return;
     const controller = new AbortController();
     current.current = controller;
@@ -59,6 +59,7 @@ export default function StrategyBasket() {
         const params = new URLSearchParams({
           revision: response.revision, candle_at: response.candle_at, offset: String(offset), run_id: id,
         });
+        if (offset === 0 && sendToPaper) params.set("send_to_paper", "true");
         const batch = await read<{rows: Candidate[]}>(`workbench/ema-pivot-basket?${params}`, {
           method: "POST", body: "{}", signal: controller.signal,
         });
@@ -93,8 +94,10 @@ export default function StrategyBasket() {
       <p>Close must be within 1% above both EMAs. Wilder RSI-14 must exceed 50, and volume must exceed SMA-20.</p>
       <p>Entry requires a daily pivot reclaim and at least 2R to R1. Take 50% at yearly R1 and manage the balance toward R2–R3. The conditional exit uses RSI below 30 with a gap down, or above-average selling volume with a close below the second support.</p>
       <p className="muted">Kite requests start at least 3.25 seconds apart for this scan. Batches are saved on the server. Keep this page open to continue scanning and resume from the last saved batch after reopening.</p>
+      <p>Scan and send to paper queues qualifying setups from the completed scan. Paper automation must be on before the executor can enter them.</p>
       <div className="paper-tabs">
-        <button className="button primary" disabled={running || loadingSaved} onClick={() => void scan()}>Scan Nifty Total Market</button>
+        <button className="button primary" disabled={running || loadingSaved} onClick={() => void scan(false, true)}>Scan and send to paper</button>
+        <button className="button" disabled={running || loadingSaved} onClick={() => void scan()}>Scan only</button>
         {scope && !running && rows.length < scope.count && <button className="button" onClick={() => void scan(true)}>Resume scan</button>}
         {running && <button className="button" onClick={() => current.current?.abort()}>Stop scanning</button>}
       </div>

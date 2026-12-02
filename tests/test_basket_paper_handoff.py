@@ -1,0 +1,199 @@
+"""Complete saved baskets can submit only guarded, fresh paper entries."""
+
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+
+import pandas as pd
+import pytest
+
+from database.repositories.strategy_runtime_state_repository import (
+    StrategyRuntimeStateRepository,
+)
+from services import basket_paper_handoff, basket_paper_plan
+from services.approved_paper_plan import advance
+from services.ema_pivot_basket import save_batch, saved_basket
+from services.paper_trading_runtime import PaperTradingRuntime
+from services.streak_scans import IST, _expected_bar
+from tests.test_pc_paper_account_policy import book as book
+
+NOW = datetime(2026, 12, 2, 10, 0, tzinfo=IST)
+LEVELS = {"P": 99, "S1": 95, "S2": 91, "S3": 87, "R1": 113, "R2": 122, "R3": 136}
+
+
+def queue(book, *, paper=True, candle_at=None):
+    scope = {
+        "count": 2,
+        "candle_at": candle_at or _expected_bar(NOW, "1d").date().isoformat(),
+        "paper_requested_at": (NOW - timedelta(minutes=10)).isoformat()
+        if paper
+        else None,
+    }
+    before = saved_basket(book.db)
+    record = save_batch(
+        book.db,
+        before,
+        "RUN",
+        scope,
+        0,
+        [
+            {
+                "symbol": "CANDIDATE",
+                "status": "candidate",
+                "first_target_r": 2.6,
+                "pivot": 99,
+                "pivot_levels": LEVELS,
+            }
+        ],
+    )
+    assert not record.get("paper")
+    save_batch(book.db, record, "RUN", scope, 1, [{"symbol": "WAIT", "status": "wait"}])
+
+
+def test_handoff_opens_qualifying_paper_position_once_and_restores_exits(
+    book, monkeypatch
+):
+    monkeypatch.setenv("TRENDFORGE_PAPER_BASKET_ENABLED", "true")
+    repo = StrategyRuntimeStateRepository(db=book.db)
+    queue(book)
+    assert basket_paper_handoff.status(repo, None)["candidate_count"] == 1
+
+    def get_quotes(symbols, *, now):
+        assert symbols == ["NSE:CANDIDATE"]
+        return {symbols[0]: {"last_price": 100, "timestamp": now.isoformat()}}, {}
+
+    for _ in range(2):
+        basket_paper_handoff.deliver(
+            repo,
+            book.auto,
+            SimpleNamespace(prices_with_failures=get_quotes),
+            now=NOW,
+            stopped_at=None,
+            guard=lambda _: True,
+        )
+    result = basket_paper_handoff.status(repo, None)
+    assert result["status"] == "executed", result
+    assert result["opened_symbols"] == ["CANDIDATE"]
+    assert book.repository.count() == 1
+    paper = book.paper.runtime
+    before = paper.portfolio.positions["CANDIDATE"].quantity
+    paper.monitor({"CANDIDATE": 113}, now=NOW)
+    assert paper.portfolio.positions["CANDIDATE"].quantity == before - before // 2
+    restarted = PaperTradingRuntime(trades=book.repository)
+    assert restarted.restore_open() == 1
+    position = restarted.portfolio.positions["CANDIDATE"]
+    assert position.strategy_id == basket_paper_plan.STRATEGY_ID
+    assert position.paper_plan["partial_taken"]
+    prior = pd.Series({"close": 100})
+    candle = pd.Series(
+        {
+            "open": 95,
+            "close": 94,
+            "high": 99,
+            "volume": 300,
+            "VOL_SMA_20": 100,
+            "RSI_WILDER_14": 40,
+        },
+        name=pd.Timestamp(NOW).normalize(),
+    )
+    assert (
+        advance(restarted, "CANDIDATE", prior, candle) == "SELLING_VOLUME_SUPPORT_EXIT"
+    )
+
+
+def test_opt_in_is_stored_by_the_private_scan_endpoint(book, monkeypatch):
+    import secrets
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from api import workbench_router
+    from services import ema_pivot_basket
+
+    monkeypatch.setenv("TRENDFORGE_PAPER_BASKET_ENABLED", "true")
+    key = secrets.token_urlsafe(36)
+    monkeypatch.setenv("TRENDFORGE_ADMIN_API_KEY", key)
+    monkeypatch.setattr(workbench_router, "_stock_list_catalog", lambda: None)
+    monkeypatch.setattr(
+        ema_pivot_basket, "snapshot", lambda _: ({"ABC": "Example"}, "a" * 64, False)
+    )
+    monkeypatch.setattr(
+        ema_pivot_basket,
+        "scan_batch",
+        lambda *_args, **_kwargs: [
+            {
+                "symbol": "ABC",
+                "status": "candidate",
+                "pivot": 99,
+                "pivot_levels": LEVELS,
+                "first_target_r": 2.6,
+            }
+        ],
+    )
+    app = FastAPI()
+    app.include_router(
+        workbench_router.workbench_router(
+            lambda: SimpleNamespace(repository=SimpleNamespace(db=book.db))
+        )
+    )
+    path = "/workbench/ema-pivot-basket"
+    params = {
+        "revision": "a" * 64,
+        "candle_at": "2026-12-01",
+        "offset": 0,
+        "run_id": "12345678-aaaa-bbbb-cccc-123456789abc",
+        "send_to_paper": True,
+    }
+    with TestClient(app) as client:
+        assert client.post(path, params=params).status_code == 401
+        response = client.post(
+            path, params=params, headers={"X-TrendForge-Admin-Key": key}
+        )
+    assert response.status_code == 200
+    saved = saved_basket(book.db)["paper"]
+    assert saved["scope"]["paper_requested_at"]
+    assert [row["symbol"] for row in saved["rows"]] == ["ABC"]
+    assert book.repository.count() == 0
+
+
+@pytest.mark.parametrize(
+    "state", ["scan_only", "expired", "cancelled", "invalid_price", "unavailable_quote"]
+)
+def test_paper_handoff_rejects_non_executable_scans(book, monkeypatch, state):
+    monkeypatch.setenv("TRENDFORGE_PAPER_BASKET_ENABLED", "true")
+    repo = StrategyRuntimeStateRepository(db=book.db)
+    queue(
+        book,
+        paper=state != "scan_only",
+        candle_at="2026-01-01" if state == "expired" else None,
+    )
+
+    def get_quotes(symbols, *, now):
+        assert state in {"invalid_price", "unavailable_quote"}
+        return (
+            {symbols[0]: {"last_price": 112, "timestamp": now.isoformat()}}
+            if state == "invalid_price"
+            else {},
+            {},
+        )
+
+    stop = NOW if state == "cancelled" else None
+    basket_paper_handoff.deliver(
+        repo,
+        book.auto,
+        SimpleNamespace(prices_with_failures=get_quotes),
+        now=NOW,
+        stopped_at=stop,
+        guard=lambda _: True,
+    )
+    assert book.repository.count() == 0
+    outcome = basket_paper_handoff.status(repo, stop)
+    assert (
+        outcome["status"]
+        == {
+            "scan_only": "idle",
+            "expired": "signal_expired",
+            "cancelled": "cancelled",
+            "invalid_price": "no_entries",
+            "unavailable_quote": "no_entries",
+        }[state]
+    )
