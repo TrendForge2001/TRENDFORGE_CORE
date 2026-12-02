@@ -9,7 +9,7 @@ type Scope = { count: number; page_size: number; revision: string; candle_at: st
 type Candidate = {
   symbol: string; name?: string; status: string; entry?: number; exit?: number; stop_reference?: number;
   second_exit?: number; final_exit?: number; ltp?: number | null; ltp_at?: string | null;
-  reason?: string; first_target_r?: number; pivot?: number;
+  reason?: string; first_target_r?: number; pivot?: number; pivot_name?: string | null; signal_close?: number;
   rsi?: number; volume?: number; volume_ma20?: number; volume_multiple?: number | null;
   rsi_passed?: boolean; volume_passed?: boolean;
 };
@@ -123,17 +123,21 @@ export default function StrategyBasket() {
           </tbody>
         </table>
       </section>}
+      {selected.some(row => row.reason === "Yearly R1–R3 or second support unavailable at this price") &&
+        <p className="muted">Saved results use the earlier pivot summary. A fresh scan will show the available levels and specific blockers.</p>}
       {!!selected.length && <div className="table-scroll paper-ledger-scroll" tabIndex={0} role="region" aria-label="Scrollable strategy basket results"><table className="paper-ledger">
-        <thead><tr>{["Stock", "LTP", "RSI-14", "Volume / MA-20", "Entry pivot", "Entry reference", "First exit", "R2 / R3", "Stop reference", "R to R1", "Status"].map(label => <th key={label}>{label}</th>)}</tr></thead>
+        <thead><tr>{["Stock", "LTP", "RSI-14", "Volume / MA-20", "Entry pivot", "Signal close", "Yearly R1", "Yearly R2 / R3", "Stop reference", "R to R1 (min 2)", "Status"].map(label => <th key={label}>{label}</th>)}</tr></thead>
         <tbody>{selected.map(row => <tr key={row.symbol}>
           <th scope="row">{row.symbol}{row.name && row.name !== row.symbol && <small>{row.name}</small>}</th><td title={row.ltp_at ?? undefined}>{price(row.ltp)}</td>
           <td>{row.rsi?.toFixed(2) ?? "—"}</td>
           <td>{row.volume_multiple == null ? "—" : `${row.volume_multiple.toFixed(2)}×`}
             {row.volume != null && row.volume_ma20 != null && <small>{Math.round(row.volume).toLocaleString("en-IN")} / {Math.round(row.volume_ma20).toLocaleString("en-IN")}</small>}
           </td>
-          <td>{price(row.pivot)}</td><td>{price(row.entry)}</td><td>{price(row.exit)}</td><td>{price(row.second_exit)} / {price(row.final_exit)}</td>
-          <td>{price(row.stop_reference)}</td><td>{row.first_target_r == null ? "—" : row.first_target_r.toFixed(2)}</td>
-          <td>{row.status === "candidate" ? "Ready for review" : row.reason}</td>
+          <td>{row.pivot_name ? `${row.pivot_name} · ${price(row.pivot)}` : price(row.pivot)}</td>
+          <td>{price(row.signal_close ?? row.entry)}</td><td>{price(row.exit)}</td><td>{price(row.second_exit)} / {price(row.final_exit)}</td>
+          <td>{price(row.stop_reference)}</td>
+          <td className={row.first_target_r != null && row.first_target_r < 2 ? "warning" : undefined}>{row.first_target_r == null ? "—" : row.first_target_r.toFixed(2)}</td>
+          <td className="basket-status">{row.status === "candidate" ? "Ready for review" : `Wait · ${row.reason ?? "Pivot setup incomplete"}`}</td>
         </tr>)}</tbody>
       </table></div>}
       {!!unavailable.length && <details><summary>Unavailable stock data</summary>

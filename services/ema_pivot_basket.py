@@ -8,7 +8,8 @@ import numpy as np
 from indicators.ema_pivot import wilder_rsi14
 from indicators.yearly_fibonacci import annual_levels
 from providers.nse_broad_market_constituents import INDEX_CONFIGS
-from scanner.vwma_yearly import entry_plan, stop_conditions
+from scanner.portfolio_policy import number
+from scanner.vwma_yearly import entry_plan, second_support, stop_conditions
 from services.streak_scans import FIELDS, IST, _bars, _expected_bar
 
 UNIVERSE = "NIFTY TOTAL MARKET"
@@ -71,42 +72,63 @@ def evaluate(bars):
             "status": "unavailable",
             "reason": "Prior calendar-year pivot history unavailable",
         }
+    levels = {
+        name: value
+        for name, raw in pivots.items()
+        if (value := number(raw)) is not None and value > 0
+    }
     row = dict(bars.iloc[-1])
-    row.update({f"FIB_YEAR_{name}": level for name, level in pivots.items()})
+    row.update({f"FIB_YEAR_{name}": level for name, level in levels.items()})
     row.update(RSI_WILDER_14=rsi, VOL_SMA_20=average_volume)
-    plan = entry_plan(row)
-    if not plan:
-        return {
-            **item,
-            "status": "wait",
-            "reason": "Yearly R1–R3 or second support unavailable at this price",
-        }
-    anchor = max((level for level in pivots.values() if 0 < level < close), default=0)
-    first_target_r = (plan["partial_target"] - close) / plan["risk_per_share"]
+    anchor_name, anchor = max(
+        ((name, level) for name, level in levels.items() if level < close),
+        key=lambda item: item[1],
+        default=(None, None),
+    )
+    stop = second_support(row, close)
+    r1, r2, r3 = (levels.get(name) for name in ("R1", "R2", "R3"))
     setup = {
         **item,
         "entry": close,
         "pivot": anchor,
-        "exit": plan["partial_target"],
-        "second_exit": plan["second_target"],
-        "final_exit": plan["target2"],
-        "stop_reference": plan["stoploss"],
-        "first_target_r": first_target_r,
+        "pivot_name": anchor_name,
+        "exit": r1,
+        "second_exit": r2,
+        "final_exit": r3,
+        "stop_reference": stop,
     }
-    if any(stop_conditions(bars.iloc[-2], row, plan["stoploss"]).values()):
-        return {
-            **setup,
-            "status": "wait",
-            "reason": "A conditional breakdown is present",
-        }
-    if anchor <= 0 or row["low"] > anchor:
-        return {
-            **setup,
-            "status": "wait",
-            "reason": "No completed daily reclaim of the entry pivot",
-        }
-    if first_target_r < 2:
-        return {**setup, "status": "wait", "reason": "Yearly R1 offers less than 2R"}
+    blocked = []
+    if None in (r1, r2, r3):
+        blocked.append("Yearly R1–R3 levels are incomplete")
+    elif not r1 < r2 < r3:
+        blocked.append("Yearly resistance levels are not distinct and ordered")
+    elif close >= r1:
+        blocked.append("Signal close is at or above yearly R1")
+    if stop is None:
+        blocked.append("Fewer than two yearly pivot levels are below the signal close")
+
+    plan = entry_plan(row)
+    if plan:
+        first_target_r = (plan["partial_target"] - close) / plan["risk_per_share"]
+        setup.update(
+            exit=plan["partial_target"],
+            second_exit=plan["second_target"],
+            final_exit=plan["target2"],
+            first_target_r=first_target_r,
+        )
+        if first_target_r < 2:
+            blocked.append("Yearly R1 offers less than 2R")
+    elif not blocked:
+        blocked.append(
+            "Yearly targets do not stay distinct at the target price increment"
+        )
+
+    if anchor is not None and row["low"] > anchor:
+        blocked.append("No completed daily reclaim of the entry pivot")
+    if any(stop_conditions(bars.iloc[-2], row, stop).values()):
+        blocked.append("A conditional breakdown is present")
+    if blocked:
+        return {**setup, "status": "wait", "reason": ". ".join(blocked)}
     return {**setup, "status": "candidate"}
 
 
