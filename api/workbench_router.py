@@ -194,7 +194,19 @@ def workbench_router(technical_getter, *, quote_getter=None):
         candle_at: date,
         offset: Annotated[int, Query(ge=0)],
         run_id: Annotated[str | None, Query(pattern=r"^[a-f0-9-]{36}$")] = None,
+        send_to_paper: bool = False,
     ):
+        from services.basket_paper_handoff import enabled as basket_paper_enabled
+        from services.streak_scans import IST, SCAN_LOCK
+
+        paper_requested_at = datetime.now(IST).isoformat() if send_to_paper else None
+        if send_to_paper and (
+            run_id is None or offset != 0 or not basket_paper_enabled()
+        ):
+            raise HTTPException(
+                409,
+                "Paper handoff must be authorized at the start of a new basket scan.",
+            )
         from providers.kite_scan_pacing import paced_kite_scan
         from services.ema_pivot_basket import (
             BATCH_SIZE,
@@ -204,7 +216,6 @@ def workbench_router(technical_getter, *, quote_getter=None):
             scan_batch,
             snapshot,
         )
-        from services.streak_scans import SCAN_LOCK
 
         if not SCAN_LOCK.acquire(blocking=False):
             raise HTTPException(409, "Another Streak scan is running. Retry this scan.")
@@ -253,6 +264,7 @@ def workbench_router(technical_getter, *, quote_getter=None):
                         "stale_membership": stale,
                         "page_size": BATCH_SIZE,
                         "candle_at": candle_at.isoformat(),
+                        "paper_requested_at": paper_requested_at,
                     },
                     offset,
                     rows,

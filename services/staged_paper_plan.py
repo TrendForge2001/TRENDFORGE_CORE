@@ -18,8 +18,9 @@ def positive(value):
 def validate_plan(key, plan, *, entry, stop, target, mode, restoring=False):
     from scanner.approved_strategies import active
     from services.approved_paper_plan import is_approved, validate
+    from services.basket_paper_plan import STRATEGY_ID as BASKET_ID
 
-    if is_approved(plan) or (active(key) and not restoring):
+    if is_approved(plan) or key == BASKET_ID or (active(key) and not restoring):
         return validate(
             key,
             plan,

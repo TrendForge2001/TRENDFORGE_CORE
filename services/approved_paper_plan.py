@@ -6,18 +6,24 @@ from copy import deepcopy
 import pandas as pd
 
 from scanner import approved_strategies as rules
+from services import basket_paper_plan as basket
 
 
 def is_approved(plan):
-    return (
-        isinstance(plan, dict)
-        and plan.get("policy_version") in rules.SUPPORTED_VERSIONS
+    return isinstance(plan, dict) and (
+        plan.get("policy_version") in rules.SUPPORTED_VERSIONS
+        or (
+            plan.get("policy_version") == basket.VERSION
+            and plan.get("strategy_id") == basket.STRATEGY_ID
+        )
     )
 
 
 def from_signal(key, plan, entry):
     if not is_approved(plan) or plan.get("strategy_id") != key:
         raise ValueError("Approved rule execution plan required")
+    if key == basket.STRATEGY_ID:
+        return basket.plan_at_fill(plan, entry)
     source = plan.get("signal_evidence")
     if not isinstance(source, dict) or not source.get("signal_at"):
         raise ValueError("Completed signal evidence required")
@@ -38,17 +44,19 @@ def from_signal(key, plan, entry):
 def validate(key, plan, *, entry, stop, target, mode, restoring=False):
     from services.approved_admission import economics
 
+    is_basket = key == basket.STRATEGY_ID
+    current_version = basket.VERSION if is_basket else rules.VERSION
     if not restoring and (
-        not isinstance(plan, dict) or plan.get("policy_version") != rules.VERSION
+        not isinstance(plan, dict) or plan.get("policy_version") != current_version
     ):
         raise ValueError("New entries require the current approved policy version")
-    if not restoring:
+    if not restoring and not is_basket:
         from scanner.strategy_scope import require_entry_scope
 
         require_entry_scope(key, mode=mode, horizon=plan.get("horizon"))
     economics(plan, entry)
     expected = from_signal(key, plan, entry)
-    if mode != expected["mode"] or rules.exit_only(key, mode):
+    if mode != expected["mode"] or (not is_basket and rules.exit_only(key, mode)):
         raise ValueError("Approved paper direction or mode mismatch")
     for field in ("side", "direction", "annual", "stop_is_resting_order", "trailing"):
         if plan.get(field) != expected.get(field):
@@ -119,20 +127,23 @@ def advance(runtime, symbol, previous, row):
             return None
         if plan.get("last_candle_at") and stamp <= pd.Timestamp(plan["last_candle_at"]):
             return None
-        context = rules.context_for(
-            position.strategy_id,
-            position.trade_mode,
-            horizon=plan["horizon"],
-            tick_size=plan["tick_size_assumption"],
-            policy_version=plan["policy_version"],
-        )
-        plan.update(
-            entry_at=entered.normalize().isoformat()
-            if context.interval == "1d"
-            else entered.isoformat(),
-            stoploss=position.stoploss,
-        )
-        reason = rules.closed_exit(previous, row, plan, context)
+        plan["stoploss"] = position.stoploss
+        if position.strategy_id == basket.STRATEGY_ID:
+            reason = basket.closed_exit(previous, row, plan)
+        else:
+            context = rules.context_for(
+                position.strategy_id,
+                position.trade_mode,
+                horizon=plan["horizon"],
+                tick_size=plan["tick_size_assumption"],
+                policy_version=plan["policy_version"],
+            )
+            plan["entry_at"] = (
+                entered.normalize().isoformat()
+                if context.interval == "1d"
+                else entered.isoformat()
+            )
+            reason = rules.closed_exit(previous, row, plan, context)
         plan["last_candle_at"] = stamp.isoformat()
         if reason:
             plan["pending_exit_reason"] = reason

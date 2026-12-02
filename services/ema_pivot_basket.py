@@ -129,7 +129,7 @@ def evaluate(bars):
         blocked.append("A conditional breakdown is present")
     if blocked:
         return {**setup, "status": "wait", "reason": ". ".join(blocked)}
-    return {**setup, "status": "candidate"}
+    return {**setup, "status": "candidate", "pivot_levels": plan["pivot_levels"]}
 
 
 def scan_batch(symbols, technical, quote_getter, *, candle_at, now=None):
@@ -199,11 +199,20 @@ def save_batch(database, saved, run_id, scope, offset, rows):
         raise ValueError("Saved basket progress changed. Reload the saved scan.")
     run["rows"].extend(rows)
     record = {"active": run, "completed": saved.get("completed")}
+    if saved.get("paper"):
+        record["paper"] = saved["paper"]
     if len(run["rows"]) == scope["count"] and any(
         row.get("status") != "unavailable" for row in run["rows"]
     ):
         record["completed"] = run
         record["active"] = None
+        if run["scope"].get("paper_requested_at"):
+            record["paper"] = {
+                "id": run["id"],
+                "scope": run["scope"],
+                "rows": [row for row in run["rows"] if row["status"] == "candidate"],
+                "evaluated": sum(row["status"] != "unavailable" for row in run["rows"]),
+            }
     database.execute(
         """INSERT INTO settings(key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
         ON CONFLICT(key) DO UPDATE SET

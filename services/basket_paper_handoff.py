@@ -1,0 +1,143 @@
+"""Deliver a completed, opted-in basket once to the shared paper account."""
+
+import os
+from datetime import datetime
+
+from providers.kite_scan_pacing import paced_kite_scan
+from services import basket_paper_plan
+from services.ema_pivot_basket import saved_basket
+from services.paper_research_policy import MINIMUM_COVERAGE
+from services.streak_scans import _expected_bar
+
+RECEIPT = "paper.basket:"
+
+
+def enabled():
+    return os.getenv("TRENDFORGE_PAPER_BASKET_ENABLED", "").lower() == "true"
+
+
+def pending(repository):
+    return saved_basket(repository.db).get("paper") if enabled() else None
+
+
+def status(repository, stopped_at):
+    run = pending(repository)
+    if not run:
+        return {"status": "idle"}
+    consumed = repository.load_state(RECEIPT + run["id"])
+    result = (consumed or {}).get("payload", {})
+    if (
+        not result
+        and stopped_at
+        and datetime.fromisoformat(run["scope"]["paper_requested_at"]) <= stopped_at
+    ):
+        result = {"status": "cancelled"}
+    return {
+        "status": "queued",
+        "run_id": run["id"],
+        "candidate_count": len(run["rows"]),
+        **result,
+    }
+
+
+def deliver(repository, auto_entry, quotes, *, now, stopped_at, guard):
+    run = pending(repository)
+    if not run:
+        return
+    scope = run["scope"]
+    if stopped_at and datetime.fromisoformat(scope["paper_requested_at"]) <= stopped_at:
+        return
+    key = RECEIPT + run["id"]
+    if repository.load_state(key):
+        return
+    session = _expected_bar(now, "1d").date().isoformat()
+    blocked = (
+        "signal_expired"
+        if session != scope["candle_at"]
+        else "incomplete_scan_coverage"
+        if run["evaluated"] / scope["count"] < MINIMUM_COVERAGE
+        else "no_candidates"
+        if not run["rows"]
+        else None
+    )
+    if blocked:
+        repository.claim_state(key, "basket_paper_receipt", {"status": blocked})
+        return
+
+    candidates = sorted(
+        run["rows"], key=lambda row: (-row["first_target_r"], row["symbol"])
+    )
+    instruments = ["NSE:" + row["symbol"] for row in candidates]
+    with paced_kite_scan():
+        fresh, _ = quotes.prices_with_failures(instruments, now=now)
+    eligible = []
+    skipped = []
+    for row, instrument in zip(candidates, instruments, strict=True):
+        quote = fresh.get(instrument)
+        if quote is None:
+            skipped.append(
+                {"symbol": row["symbol"], "reasons": ["fresh_kite_quote_unavailable"]}
+            )
+            continue
+        try:
+            plan = basket_paper_plan.plan_at_fill(
+                {"pivot_levels": row["pivot_levels"], "entry_pivot": row["pivot"]},
+                quote["last_price"],
+            )
+        except ValueError:
+            skipped.append(
+                {
+                    "symbol": row["symbol"],
+                    "reasons": ["quote_invalidates_pivot_or_2r_to_r1"],
+                }
+            )
+            continue
+        eligible.append(
+            {
+                "symbol": row["symbol"],
+                "strategy_id": basket_paper_plan.STRATEGY_ID,
+                "strategy_name": basket_paper_plan.NAME,
+                "strategy_source": "strategy_basket",
+                "source_scan_run_id": run["id"],
+                "entry_bar_at": scope["candle_at"],
+                "automation_quote_at": quote["timestamp"],
+                "technical_mode": "swing",
+                "admission_mode": "basket_paper",
+                "execution_eligible": True,
+                "signal": {
+                    "signal": "BUY",
+                    "overall_score": 100,
+                    "confidence": 100,
+                    "entry": quote["last_price"],
+                    "stoploss": plan["stoploss"],
+                    "target2": plan["target2"],
+                },
+                "paper_plan": plan,
+            }
+        )
+    if not guard(None) or not repository.claim_state(
+        key, "basket_paper_receipt", {"status": "claimed"}
+    ):
+        return
+    result = auto_entry.process_scan(
+        {"outcome": "completed", "execution_top_picks": eligible},
+        run_id=run["id"],
+        execute_requested=True,
+        now=now,
+        admission_guard=guard,
+    )
+    rejected = [
+        {"symbol": item["symbol"], "reasons": item["reasons"]}
+        for item in result["evaluations"]
+        if not item["approved"]
+    ]
+    repository.save_state(
+        key,
+        "basket_paper_receipt",
+        {
+            "status": result["status"],
+            "opened_count": len(result["opened"]),
+            "opened_symbols": [item["symbol"] for item in result["opened"]],
+            "rejections": [*skipped, *rejected],
+        },
+    )

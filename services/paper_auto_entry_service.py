@@ -411,7 +411,9 @@ class PaperAutoEntryService:
         )
         from scanner.approved_strategies import active
 
-        if active(candidate.get("strategy_id")):
+        from services.basket_paper_plan import STRATEGY_ID as BASKET_ID
+
+        if active(candidate.get("strategy_id")) or candidate.get("strategy_id") == BASKET_ID:
             from services.approved_admission import evaluate
 
             try:

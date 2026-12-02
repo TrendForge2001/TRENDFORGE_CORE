@@ -18,6 +18,7 @@ type Automation = {
   assume_short_borrow: boolean;
   target_symbols: string[] | null; target_strategy_ids: string[] | null;
   research_start?: { status: string; processed: number | null; total: number | null; blocker: string | null } | null;
+  basket_handoff?: { status: string; run_id?: string; candidate_count?: number; opened_count?: number; rejections?: { symbol: string; reasons: string[] }[] } | null;
   strategies?: { strategy_id: string; name: string; modes: string[]; paper_eligible: boolean; entry_policy: string }[];
 };
 type Readiness = {
@@ -233,6 +234,17 @@ export default function PaperTools() {
             ["Quote error", monitor?.last_error],
             ["Strategy exit monitor error", monitor?.last_strategy_monitor_error],
           ]} />
+          {automation?.basket_handoff && <Facts label="Strategy Basket paper handoff" rows={[
+            ["Strategy Basket", human(automation.basket_handoff.status)],
+            ["Basket candidates", automation.basket_handoff.candidate_count],
+            ["Basket paper positions opened", automation.basket_handoff.opened_count],
+          ]} />}
+          {!!automation?.basket_handoff?.rejections?.length && <details>
+            <summary>Basket entry rejections</summary>
+            <Facts label="Basket entry rejections" rows={automation.basket_handoff.rejections.map(row => [
+              row.symbol, row.reasons.map(human).join(", "),
+            ])} />
+          </details>}
           {Object.keys(monitor?.quote_issues ?? {}).length > 0 && <DataTable label="Quote issues by symbol" value={monitor?.quote_issues} />}
           {automation && !automation.enabled && <label><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} /> Confirm the PC executor is stopped and use the Render paper book</label>}
           {!!eligible.length && <details><summary>Eligible paper strategies ({eligible.length})</summary>
