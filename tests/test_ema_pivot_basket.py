@@ -34,7 +34,30 @@ def test_filters_then_pivot_and_reward_room(monkeypatch):
     assert result["stop_reference"] == 99.9
 
     pivot["R1"] = 101.0
-    assert "less than 2R" in ema_pivot_basket.evaluate(bars)["reason"]
+    bars.loc[bars.index[-1], ["open", "low"]] = [100.45, 100.4]
+    low_reward = ema_pivot_basket.evaluate(bars)
+    assert low_reward["status"] == "wait"
+    assert "less than 2R" in low_reward["reason"]
+    assert "No completed daily reclaim" in low_reward["reason"]
+    assert low_reward["pivot_name"] == "P"
+
+    pivot["R1"] = 100.25
+    above_r1 = ema_pivot_basket.evaluate(bars)
+    assert above_r1["status"] == "wait"
+    assert "at or above yearly R1" in above_r1["reason"]
+    assert above_r1["entry"] == 100.5
+    assert above_r1["exit"] == 100.25
+    assert above_r1["second_exit"] == 105.0
+    assert above_r1["stop_reference"] == 100.25
+    assert "first_target_r" not in above_r1
+
+    pivot.update(P=100.6, R1=101.0, S1=100.3, S2=0, S3=-2)
+    missing_stop = ema_pivot_basket.evaluate(bars)
+    assert missing_stop["status"] == "wait"
+    assert "Fewer than two yearly pivot levels" in missing_stop["reason"]
+    assert missing_stop["pivot"] == 100.3
+    assert missing_stop["stop_reference"] is None
+    assert missing_stop["exit"] == 101.0
 
 
 def test_pacing_applies_only_to_basket_calls_and_across_batches(monkeypatch):
