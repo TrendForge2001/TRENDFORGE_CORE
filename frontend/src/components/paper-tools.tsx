@@ -30,7 +30,7 @@ const periods = { all: "All time", daily: "Today", weekly: "This week", monthly:
 const fields = [
   ["Strategy", "strategy_name"],
   ["LTP", "ltp", "last_price"], ["Open price", "entry_price", "average_price"],
-  ["Close price", "exit_price"], ["Target", "target", "target2"], ["Stoploss", "stoploss"],
+  ["Close price", "exit_price"], ["Target", "target_price", "target", "target2"], ["Stoploss", "stoploss"],
   ["Exchange", "exchange"], ["Qty", "quantity"], ["Segment", "segment"],
   ["Realised P&L", "realized_pnl"], ["Unrealised P&L", "unrealized_pnl"],
   ["Buy value", "buy_value"], ["Sell value", "sell_value"],
@@ -48,11 +48,23 @@ function Trades({ rows, closed }: { rows: Trade[]; closed: boolean }) {
           <tr key={`${row.symbol}-${row.id ?? index}-${index}`}>
             <th scope="row">{row.symbol}{closed && <small>{row.closed_at ?? row.realized_at}</small>}</th>
             {fields.map(([label, ...keys]) => {
+              if (label === "Target") {
+                const target = keys.map(key => row[key]).find(
+                  (item): item is number => typeof item === "number" && Number.isFinite(item) && item > 0,
+                );
+                const trail = row.target_trail_price;
+                return <td key={label} data-numeric={target != null} className="paper-target">
+                  {target != null ? money(target) : row.target_condition ? <>
+                    {typeof trail === "number" && <strong>{money(trail)} trail</strong>}
+                    <span>{row.target_condition}</span>
+                  </> : "—"}
+                </td>;
+              }
               const reported = keys.map(key => row[key]).find(item => item != null);
               const exchange = row.exchange || String(row.symbol ?? "").split(":").slice(0, -1)[0] || "NSE";
               const value = label === "Exchange" ? exchange
                 : label === "Segment" ? (reported || (["NSE", "BSE"].includes(String(exchange)) ? "EQ" : undefined))
-                : (["LTP", "Open price", "Close price", "Target", "Stoploss"].includes(label) && reported === 0)
+                : (["LTP", "Open price", "Close price", "Stoploss"].includes(label) && reported === 0)
                   ? undefined : reported;
               const numeric = !["Exchange", "Segment", "Strategy"].includes(label);
               return <td key={label} data-numeric={numeric}>

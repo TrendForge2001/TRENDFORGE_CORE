@@ -51,12 +51,23 @@ def trade_frame(rows, *, closed=False):
             label += " · " + str(row.get("closed_at") or row.get("realized_at") or "")
             label += " · #" + str(row.get("id") or "")
         labels.append(label)
+        target = (
+            price(row.get("target_price"))
+            or price(row.get("target"))
+            or price(row.get("target2"))
+        )
+        condition = row.get("target_condition")
+        if target is None and condition:
+            trail = price(row.get("target_trail_price"))
+            target = (
+                f"Trail ₹{trail:,.2f} · {condition}" if trail is not None else condition
+            )
         output.append(
             {
                 "LTP": price(first(row, "ltp", "last_price")),
                 "OPEN PRICE": price(first(row, "entry_price", "average_price")),
                 "CLOSE PRICE": price(row.get("exit_price")) if closed else None,
-                "TARGET": price(first(row, "target", "target2")),
+                "TARGET": target,
                 "STOPLOSS": price(row.get("stoploss")),
                 "EXCHANGE": exchange,
                 "QTY": value(row.get("quantity")),

@@ -428,6 +428,9 @@ select option {background:var(--surface);color:var(--text)}
 .paper-ledger tbody th {font-weight:700}
 .paper-ledger tbody th small {display:block;color:var(--muted);font-weight:400}
 .paper-ledger [data-numeric="true"] {text-align:right}
+.paper-ledger .paper-target strong,.paper-ledger .paper-target span {display:block}
+.paper-ledger .paper-target strong {color:var(--green)}
+.paper-ledger .paper-target span {width:176px;white-space:normal;line-height:1.35}
 .streak-grid {align-items:start}
 .streak-card {min-width:0}
 .streak-card details {margin-top:10px}

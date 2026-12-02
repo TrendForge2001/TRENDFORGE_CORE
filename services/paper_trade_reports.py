@@ -6,7 +6,7 @@ from math import fsum, isfinite
 from scanner.strategy_registry import get_strategy
 from services.paper_trade_audit import audit
 from services.portfolio_performance_service import PortfolioPerformanceService as Dates
-from services.strategy_provenance import identity
+from services.strategy_provenance import identity, plan_from
 
 
 def number(value):
@@ -32,6 +32,33 @@ def strategy_label(row):
         return get_strategy(strategy_id)["name"]
     except KeyError:
         return strategy_id
+
+
+def target_details(row):
+    """Display-only target levels and conditions from the recorded paper plan."""
+
+    def positive(raw):
+        try:
+            amount = number(raw)
+        except ValueError:
+            return None
+        return amount if amount > 0 else None
+
+    plan = plan_from(row)
+    target = (
+        positive(row.get("target"))
+        or positive(row.get("target2"))
+        or positive(plan.get("target2"))
+    )
+    condition = plan.get("target_condition")
+    condition = (
+        condition.strip() if target is None and isinstance(condition, str) else ""
+    )
+    return {
+        "target_price": target,
+        "target_condition": condition or None,
+        "target_trail_price": positive(plan.get("trail_ema")) if condition else None,
+    }
 
 
 def cashflows(row, *, closed):
@@ -81,6 +108,7 @@ class PaperTradeReports:
             buy, sell = cashflows(row, closed=True)
             item = {
                 **row,
+                **target_details(row),
                 "strategy_name": strategy_label(row),
                 "realized_at": stamp.isoformat(),
                 "date_basis": "legacy_entry_fallback" if fallback else "closed_at",
@@ -111,6 +139,7 @@ class PaperTradeReports:
             positions.append(
                 {
                     **row,
+                    **target_details(row),
                     "strategy_name": strategy_label(row),
                     "trade_id": trade_id,
                     "strategy_provenance": identity(row),
