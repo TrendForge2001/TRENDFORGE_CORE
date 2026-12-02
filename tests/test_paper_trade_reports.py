@@ -16,7 +16,7 @@ from core.database import initialize_database
 from database.database import Database
 from database.repositories.trade_repository import TradeRepository
 from services.conditional_stock_plan import conditional_plan
-from services.paper_trade_reports import PaperTradeReports
+from services.paper_trade_reports import PaperTradeReports, target_details
 from services.paper_trading_runtime import PaperTradingRuntime
 from webapp.paper_trade_reports import workbook
 from webapp.trade_table import COLUMNS, broker_frame, stock_frame, trade_frame
@@ -129,6 +129,57 @@ def test_compact_columns_and_workbook_preserve_history_without_extra_ui_fields(b
     assert fill[1] == "Manual / unrecorded"
 
     assert "Recorded fill evidence" in wb.sheetnames
+
+
+def test_open_paper_targets_show_saved_rules_and_prefer_positive_prices(
+    book, monkeypatch
+):
+    paper, _ = book
+    snapshot = paper.runtime.snapshot()
+    position = {"side": "BUY", "quantity": 1, "average_price": 100, "pnl": 0}
+    rows = [
+        {
+            **position,
+            "symbol": "EMA",
+            "target2": 0,
+            "paper_plan": {
+                "target_condition": "Close below EMA20 trail",
+                "trail_ema": 103.75,
+            },
+        },
+        {
+            **position,
+            "symbol": "VWMA",
+            "target2": 0,
+            "paper_plan": {
+                "target_condition": "Close below VWMA9 with RSI and volume confirmation"
+            },
+        },
+        {**position, "symbol": "FIXED", "target": 0, "target2": 120},
+        {**position, "symbol": "UNRECORDED", "target": 0},
+    ]
+    monkeypatch.setattr(
+        paper.runtime, "snapshot", lambda: {**snapshot, "positions": rows}
+    )
+    report = PaperTradeReports(paper).statement(now=NOW)
+    positions = report["portfolio"]["positions"]
+    assert positions[0]["target2"] == 0
+    assert positions[0]["target_trail_price"] == 103.75
+    assert positions[1]["target_price"] is None
+    assert positions[1]["target_trail_price"] is None
+    assert positions[2]["target_price"] == 120
+    assert positions[3]["target_condition"] is None
+    assert "Trail ₹103.75" in trade_frame(positions).loc["EMA", "TARGET"]
+    wb = load_workbook(io.BytesIO(workbook(report)), read_only=True)
+    header, ema, vwma, fixed, unknown = wb["Open paper positions"].values
+    target_col = header.index("TARGET")
+    assert "Close below EMA20 trail" in ema[target_col]
+    assert vwma[target_col] == "Close below VWMA9 with RSI and volume confirmation"
+    assert fixed[target_col] == 120
+    assert unknown[target_col] is None
+    assert (
+        target_details({"paper_plan_json": '{"target2": 131}'})["target_price"] == 131
+    )
 
 
 def test_trade_report_api_is_private_read_only_and_defaults_to_all_time(
