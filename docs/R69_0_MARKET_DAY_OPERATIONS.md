@@ -1,5 +1,7 @@
 # R69.0 Scheduled Operations, Market-Day Automation and Control Center
 
+> Historical release guide. See [current operations](../OPERATIONS.md) for host roles, manual order limits and deployment/restart procedures.
+
 R69.0 adds an opt-in operational scheduler around existing TrendForge services.
 
 It is an orchestration layer, not a new trading engine.

@@ -1,5 +1,7 @@
 # M02 persistent runtime and M03 mobile owner login
 
+> Historical release guide. See [current operations](../OPERATIONS.md) for host roles, manual order limits and deployment/restart procedures.
+
 ## Delivery status
 
 M02 supplies an optional paid-deployment template and a strict mounted-book

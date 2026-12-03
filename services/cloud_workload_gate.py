@@ -1,11 +1,10 @@
 """One web-worker admission gate: prioritize paper control over heavy research."""
 
-import os
 import threading
 import weakref
 from functools import wraps
 
-from core.deployment_role import on_render
+from core.deployment_role import on_render, research_allowed
 
 _LOCK = threading.RLock()
 _RESEARCH = weakref.WeakSet()
@@ -52,7 +51,7 @@ def paper_busy():
 def research_admission(function):
     @wraps(function)
     def guarded(self, *args, **kwargs):
-        if os.getenv("TRENDFORGE_RESEARCH_EXECUTION", "enabled").lower() != "enabled":
+        if not research_allowed():
             raise CloudWorkloadBusy(
                 "Run research on the research host. This host is reserved for paper."
             )
@@ -71,6 +70,10 @@ def research_admission(function):
 def paper_admission(function):
     @wraps(function)
     def guarded(self, enabled, *args, **kwargs):
+        from core.deployment_role import host_role
+
+        if enabled and host_role() not in {"paper", "combined"}:
+            raise CloudWorkloadBusy("Paper entries require the paper host role")
         if not on_render() or not enabled:
             # Stop never waits behind a slow Start's validation or network call.
             result = function(self, enabled, *args, **kwargs)
@@ -99,6 +102,10 @@ def paper_admission(function):
 def validation_admission(function):
     @wraps(function)
     def guarded(app, *args, **kwargs):
+        from core.deployment_role import host_role
+
+        if host_role() not in {"paper", "combined"}:
+            raise CloudWorkloadBusy("Paper validation requires the paper host role")
         if not on_render():
             return function(app, *args, **kwargs)
         with _LOCK:

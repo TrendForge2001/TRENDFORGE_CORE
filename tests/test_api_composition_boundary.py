@@ -19,7 +19,7 @@ def test_api_application_routes_scans_through_application_factory():
 
 
 def test_scanner_service_is_injected_and_does_not_construct_pipeline():
-    text = _text("api/scanner_service.py")
+    text = _text("services/runtime_scanner.py")
     assert "def __init__(self, pipeline: FullScannerPipeline)" in text
     assert "FullScannerPipeline()" not in text
 

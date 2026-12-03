@@ -4,10 +4,12 @@ The runtime owns no web endpoints, does not log credentials and does not modify
 Render configuration.  Kite session checks and bounded scans require explicit
 CLI actions.
 """
+
 from __future__ import annotations
 
+from core.local_runtime import paths, preflight, exclusive_lock
+
 import argparse
-from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 import json
 import os
@@ -15,43 +17,8 @@ from pathlib import Path
 import sys
 import time
 
-from core.database import database_health
 
 IST = timezone(timedelta(hours=5, minutes=30), "IST")
-
-
-def paths(root: str | None = None, db: str | None = None) -> tuple[Path, Path]:
-    folder = root or os.environ.get("TRENDFORGE_DATA_DIR", "")
-    database = db or os.environ.get("DATABASE_PATH", "")
-    if not folder or not database:
-        raise ValueError("Both TRENDFORGE_DATA_DIR and DATABASE_PATH are required")
-    location = Path(folder).expanduser().resolve()
-    target = Path(database).expanduser().resolve()
-    if target != location / "database" / "trendforge.db":
-        raise ValueError("Database must be C:\\TrendForgeData\\database\\trendforge.db relative to configured data root")
-    return location, target
-
-
-def preflight(root: str | None = None, db: str | None = None) -> dict:
-    try:
-        location, target = paths(root, db)
-    except ValueError as exc:
-        return {"status": "blocked", "reason": str(exc)}
-    if not location.is_dir():
-        return {"status": "blocked", "reason": "data_root_missing"}
-    health = database_health(str(target))
-    return {
-        "status": "ready" if health.get("status") == "ready" else "blocked",
-        "database": str(target),
-        "data_root": str(location),
-        "schema": health.get("status"),
-        "tables": health.get("tables"),
-        "integrity": health.get("integrity_check"),
-        "mode": "observe_only",
-        "live_orders_enabled": False,
-        "paper_orders_enabled": False,
-        "automatic_scanning_enabled": False,
-    }
 
 
 def verify_kite_session() -> dict:
@@ -59,9 +26,13 @@ def verify_kite_session() -> dict:
     key = os.getenv("KITE_API_KEY")
     token = os.getenv("KITE_ACCESS_TOKEN")
     if not key or not token:
-        return {"status": "not_authenticated", "reason": "kite_key_or_access_token_missing"}
+        return {
+            "status": "not_authenticated",
+            "reason": "kite_key_or_access_token_missing",
+        }
     try:
         from providers.kite_rest_client import KiteRESTClient as KiteConnect
+
         kite = KiteConnect(api_key=key)
         kite.set_access_token(token)
         profile = kite.profile()
@@ -71,42 +42,6 @@ def verify_kite_session() -> dict:
     except Exception as exc:
         # Do not place potentially sensitive exception text in logs.
         return {"status": "failed", "reason": type(exc).__name__}
-
-
-@contextmanager
-def exclusive_lock(path: Path):
-    """Interprocess lock, released when the process exits (including crashes)."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
-    locked = False
-    try:
-        if os.name == "nt":
-            import msvcrt
-            os.lseek(fd, 0, os.SEEK_SET)
-            try:
-                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-            except OSError as exc:
-                raise RuntimeError("Local engine already running") from exc
-        else:
-            import fcntl
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except OSError as exc:
-                raise RuntimeError("Local engine already running") from exc
-        locked = True
-        os.ftruncate(fd, 0)
-        os.write(fd, str(os.getpid()).encode("ascii"))
-        yield
-    finally:
-        if locked:
-            if os.name == "nt":
-                import msvcrt
-                os.lseek(fd, 0, os.SEEK_SET)
-                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(fd, fcntl.LOCK_UN)
-        os.close(fd)
 
 
 def write_status(path: Path, payload: dict) -> None:
@@ -167,7 +102,6 @@ def run(interval: int = 60, *, now=None, sleep=time.sleep) -> dict:
             sleep(interval)
 
 
-
 def scan_once(max_symbols: int = 25) -> dict:
     """Manually invoked, bounded NIFTY 500 technical scan; never places orders."""
     if max_symbols < 1 or max_symbols > 25:
@@ -188,25 +122,39 @@ def scan_once(max_symbols: int = 25) -> dict:
         if not symbols:
             return {"status": "blocked", "reason": "empty_universe"}
         result = application.scanner_service().scan_universe(
-            symbols, period="6mo", interval="1d", capital=0.0,
-            top_n=10, batch_size=min(10, len(symbols)),
-            scan_time_budget_seconds=120.0, batch_time_budget_seconds=60.0,
+            symbols,
+            period="6mo",
+            interval="1d",
+            capital=0.0,
+            top_n=10,
+            batch_size=min(10, len(symbols)),
+            scan_time_budget_seconds=120.0,
+            batch_time_budget_seconds=60.0,
         )
         return {
             "status": "completed" if isinstance(result, dict) else "degraded",
-            "mode": "manual_read_only_scan", "requested": len(symbols),
-            "completed": result.get("completed_symbols") if isinstance(result, dict) else None,
+            "mode": "manual_read_only_scan",
+            "requested": len(symbols),
+            "completed": result.get("completed_symbols")
+            if isinstance(result, dict)
+            else None,
             "errors": result.get("error_symbols") if isinstance(result, dict) else None,
             "live_orders_enabled": False,
         }
     except Exception as exc:
-        return {"status": "failed", "reason": type(exc).__name__,
-                "mode": "manual_read_only_scan", "live_orders_enabled": False}
+        return {
+            "status": "failed",
+            "reason": type(exc).__name__,
+            "mode": "manual_read_only_scan",
+            "live_orders_enabled": False,
+        }
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="TrendForge R70.2 PC runtime")
-    parser.add_argument("command", choices=("preflight", "run", "stop", "kite-check", "scan-once"))
+    parser.add_argument(
+        "command", choices=("preflight", "run", "stop", "kite-check", "scan-once")
+    )
     parser.add_argument("--root", default=None)
     parser.add_argument("--db", default=None)
     parser.add_argument("--interval", type=int, default=60)

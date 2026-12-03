@@ -232,7 +232,7 @@ class ApplicationFactory:
 
     def scanner_service(self):
         if self._scanner_service is None:
-            from api.scanner_service import ScannerService
+            from services.runtime_scanner import ScannerService
 
             self._scanner_service = ScannerService(
                 self.scanner_pipeline()
@@ -490,7 +490,7 @@ class ApplicationFactory:
                 StrategyRuntimeReconciliationService,
             )
 
-            from api.production_runtime import storage_health
+            from core.storage_config import storage_health
 
             self._strategy_runtime_reconciliation = (
                 StrategyRuntimeReconciliationService(

@@ -1,5 +1,7 @@
 # Live-market paper trading controls
 
+> Historical release guide. See [current operations](../OPERATIONS.md) for host roles, manual order limits and deployment/restart procedures.
+
 This release supplies operator Start/Stop controls for simulated trading. It does
 not turn automation on during deployment and does not submit live broker orders.
 

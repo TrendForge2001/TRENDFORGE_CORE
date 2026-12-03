@@ -1,10 +1,12 @@
 """Fundamental data contract and provider-neutral cache service."""
+
 from __future__ import annotations
+
+from models.fundamental_data import FundamentalData, FundamentalProvider
 
 import json
 import logging
-from abc import ABC, abstractmethod
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List
@@ -13,48 +15,12 @@ logger = logging.getLogger(__name__)
 CACHE_EXPIRY_SECONDS = 24 * 60 * 60
 
 
-@dataclass(slots=True)
-class FundamentalData:
-    symbol: str
-    company_name: str = ""
-    sector: str = ""
-    industry: str = ""
-    market_cap: float = 0.0
-    pe: float = 0.0
-    pb: float = 0.0
-    peg: float = 0.0
-    eps: float = 0.0
-    roe: float = 0.0
-    roce: float = 0.0
-    debt_to_equity: float = 0.0
-    current_ratio: float = 0.0
-    sales_growth: float = 0.0
-    profit_growth: float = 0.0
-    opm: float = 0.0
-    npm: float = 0.0
-    dividend_yield: float = 0.0
-    promoter_holding: float = 0.0
-    fii_holding: float = 0.0
-    dii_holding: float = 0.0
-    pledged: float = 0.0
-    eps_growth: float = 0.0
-    earnings_today: bool = False
-    dividend_today: bool = False
-    bonus_issue: bool = False
-    stock_split: bool = False
-    last_updated: str = ""
-
-
-class FundamentalProvider(ABC):
-    @abstractmethod
-    def get_fundamentals(self, symbol: str) -> FundamentalData:
-        raise NotImplementedError
-
-
 class FundamentalService:
     """Legacy provider-neutral cache service retained for compatibility."""
 
-    def __init__(self, provider: FundamentalProvider, cache_dir: str | Path = "cache") -> None:
+    def __init__(
+        self, provider: FundamentalProvider, cache_dir: str | Path = "cache"
+    ) -> None:
         self.provider = provider
         self.cache: Dict[str, FundamentalData] = {}
         self.cache_dir = Path(cache_dir)
@@ -72,7 +38,9 @@ class FundamentalService:
         self.save_cache()
         return data
 
-    def get_many(self, symbols: List[str], use_cache: bool = True) -> Dict[str, FundamentalData]:
+    def get_many(
+        self, symbols: List[str], use_cache: bool = True
+    ) -> Dict[str, FundamentalData]:
         result: Dict[str, FundamentalData] = {}
         for symbol in symbols:
             try:
@@ -101,7 +69,9 @@ class FundamentalService:
         if data is None or not data.last_updated:
             return False
         try:
-            age = (datetime.now() - datetime.fromisoformat(data.last_updated)).total_seconds()
+            age = (
+                datetime.now() - datetime.fromisoformat(data.last_updated)
+            ).total_seconds()
             return 0 <= age < CACHE_EXPIRY_SECONDS
         except (TypeError, ValueError):
             return False
@@ -121,7 +91,9 @@ class FundamentalService:
             return 0
         try:
             raw = json.loads(self.cache_file.read_text(encoding="utf-8"))
-            self.cache = {symbol: FundamentalData(**values) for symbol, values in raw.items()}
+            self.cache = {
+                symbol: FundamentalData(**values) for symbol, values in raw.items()
+            }
         except (OSError, ValueError, TypeError) as exc:
             logger.warning("Unable to load fundamental cache: %s", exc)
             self.cache = {}

@@ -787,6 +787,31 @@ class MarketDayOperationsService:
             "broker_orders_allowed": False,
         }
 
+    def morning_watchdog(self, *, now):
+        """Alert on missing/degraded evidence without starting or rearming trading."""
+        if now.hour * 60 + now.minute < 9 * 60 + 20:
+            return
+        contract = self.external_contract("morning", now=now)
+        if contract["status"] not in {"missed_window", "degraded"}:
+            return
+        if getattr(self, "_morning_watchdog_date", None) == contract["date_ist"]:
+            return
+        center = self.notification_center
+        if center is not None:
+            center.system_alert(
+                event_type="morning_operations_missing",
+                severity="WARNING",
+                title="Morning operations need attention",
+                message=(
+                    f"Morning operations are {contract['status']} "
+                    f"for {contract['date_ist']}. Review operations evidence; "
+                    "trading has not been started."
+                ),
+                dedupe_key=f"morning-watchdog-{contract['date_ist']}",
+                deliver=True,
+            )
+            self._morning_watchdog_date = contract["date_ist"]
+
     def runs(
         self,
         *,

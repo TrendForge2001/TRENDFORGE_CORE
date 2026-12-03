@@ -37,6 +37,6 @@ def test_rebuild_dependency_direction_is_preserved():
     from scanner.full_pipeline import FullScannerPipeline
     from providers.market_data_adapter import MarketDataAdapter
 
-    assert ScannerService.__module__ == "api.scanner_service"
+    assert ScannerService.__module__ == "services.runtime_scanner"
     assert FullScannerPipeline.__module__ == "scanner.full_pipeline"
     assert MarketDataAdapter.__module__ == "providers.market_data_adapter"

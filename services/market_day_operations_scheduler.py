@@ -213,6 +213,15 @@ class MarketDayOperationsScheduler:
                     "error": self.last_error,
                 }
 
+        watchdog = getattr(self.operations_service, "morning_watchdog", None)
+        if callable(watchdog):
+            try:
+                watchdog(now=current)
+            except Exception as exc:
+                self.last_error = f"Morning watchdog: {type(exc).__name__}"
+                self.last_error_at = current.isoformat()
+                outcomes["morning_watchdog"] = {"status": "failed"}
+
         self.last_results = dict(outcomes)
         if any(
             value.get("status") == "failed"

@@ -8,7 +8,7 @@ engine result contract.
 from dataclasses import dataclass
 from typing import Any
 
-from engines.base_engine import EngineResult
+from models.engine_contract import EngineResult
 
 
 @dataclass(slots=True)

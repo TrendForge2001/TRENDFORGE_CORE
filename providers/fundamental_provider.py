@@ -5,6 +5,6 @@ keeps provider implementations under ``providers`` import-compatible while
 avoiding a second data model.
 """
 
-from api.fundamentals import FundamentalData, FundamentalProvider
+from models.fundamental_data import FundamentalData, FundamentalProvider
 
 __all__ = ["FundamentalData", "FundamentalProvider"]

@@ -11,7 +11,7 @@ from urllib.parse import urlencode, urljoin, urlsplit
 import requests
 from bs4 import BeautifulSoup
 
-from services.big_shark_activity import MAX_RECORDS, TZ, normalise_records, parse_csv
+from core.disclosed_trades import MAX_RECORDS, TZ, normalise_records, parse_csv
 
 MONEYCONTROL = "https://www.moneycontrol.com/india-investors-portfolio/"
 HOLDINGS = MONEYCONTROL + "top-stocks-bought-sold"

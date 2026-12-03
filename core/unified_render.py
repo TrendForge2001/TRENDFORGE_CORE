@@ -64,7 +64,9 @@ def build_unified_app(core_app: Any, *, serve_workbench: bool = False) -> Starle
     @asynccontextmanager
     async def unified_lifespan(_app: Starlette):
         from core.report_access import validate_portal_secrets
+        from core.deployment_role import validate_host_role
 
+        validate_host_role()
         validate_portal_secrets()
         logging.getLogger("uvicorn.error").warning(
             "TrendForge host started. Verify paper automation and exit monitor status."
@@ -78,16 +80,14 @@ def build_unified_app(core_app: Any, *, serve_workbench: bool = False) -> Starle
             if os.getenv("TRENDFORGE_CLOUD_PAPER_EXECUTION", "").lower() == "true":
                 from uuid import uuid4
 
-                from api.app import get_application
-
                 def record_restart():
-                    get_application().notification_center_service().system_alert(
+                    core_app.state.application_factory.notification_center_service().system_alert(
                         event_type="paper_host_started",
                         severity="WARNING",
                         title="Paper host restarted",
                         message="Review restored positions and the exit monitor before enabling paper entries.",
                         dedupe_key=f"paper-host-start-{uuid4()}",
-                        deliver=False,
+                        deliver=True,
                     )
 
                 try:

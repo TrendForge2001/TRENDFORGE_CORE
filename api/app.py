@@ -1,6 +1,8 @@
 """Canonical FastAPI application boundary for TrendForge Core."""
 from __future__ import annotations
 
+import asyncio
+
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -1080,7 +1082,17 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        from core.deployment_role import validate_host_role
+
+        validate_host_role()
         _app.state.database = initializer()
+        if os.getenv("RENDER", "false").lower() == "true":
+            from services.manual_kite_orders import database_path, reconcile_pending
+
+            try:
+                await asyncio.to_thread(reconcile_pending, database=database_path())
+            except Exception as exc:
+                _AUDIT_LOG.warning("Manual intent reconciliation unavailable error_type=%s", type(exc).__name__)
         importer = getattr(
             current_application(),
             "import_fundamentals_if_configured",

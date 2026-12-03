@@ -1,4 +1,5 @@
 """Administrative API-key boundary for privileged TrendForge mutations."""
+
 from __future__ import annotations
 
 import os
@@ -7,9 +8,11 @@ from typing import Mapping
 
 from fastapi import Header, HTTPException
 
-ADMIN_API_KEY_ENV = "TRENDFORGE_ADMIN_API_KEY"
-ADMIN_API_KEY_HEADER = "X-TrendForge-Admin-Key"
-MIN_ADMIN_API_KEY_LENGTH = 32
+from core.admin_contract import (
+    ADMIN_API_KEY_ENV,
+    ADMIN_API_KEY_HEADER,
+    MIN_ADMIN_API_KEY_LENGTH,
+)
 
 
 def _configured_key(environ: Mapping[str, str] | None = None) -> str:
@@ -44,7 +47,9 @@ def validate_admin_api_key(
                 f"{MIN_ADMIN_API_KEY_LENGTH} characters."
             ),
         )
-    if not supplied or not secrets.compare_digest(str(supplied).encode(), expected.encode()):
+    if not supplied or not secrets.compare_digest(
+        str(supplied).encode(), expected.encode()
+    ):
         raise HTTPException(
             status_code=401,
             detail="Invalid or missing administrative API key.",

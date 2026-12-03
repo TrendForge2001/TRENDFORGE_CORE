@@ -9,6 +9,20 @@ import pandas as pd
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def isolated_workload_registry():
+    """No worker object from one test may gate an unrelated test's admission."""
+    from services import cloud_workload_gate as gate
+
+    with gate._LOCK:
+        for registry in (gate._RESEARCH, gate._PAPER, gate._VALIDATION, gate._STARTING):
+            registry.clear()
+    yield
+    with gate._LOCK:
+        for registry in (gate._RESEARCH, gate._PAPER, gate._VALIDATION, gate._STARTING):
+            registry.clear()
+
+
 @pytest.fixture
 def ohlcv_frame() -> pd.DataFrame:
     return pd.DataFrame(

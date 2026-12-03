@@ -7,6 +7,7 @@ from collections import defaultdict
 
 import pandas as pd
 
+from core.market_timestamp import market_timestamp
 from scanner.portfolio_policy import (
     ACCOUNT_CAPITAL,
     CASH_RESERVE,
@@ -14,7 +15,6 @@ from scanner.portfolio_policy import (
     MAX_POSITIONS,
     number,
 )
-from webapp.trade_timestamps import market_timestamp
 
 
 class ReportValidationError(ValueError):

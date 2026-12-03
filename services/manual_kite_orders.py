@@ -5,7 +5,7 @@ import os
 import re
 from contextlib import closing
 from datetime import datetime, time, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Literal
 from uuid import uuid4
 
@@ -36,11 +36,62 @@ class OrderDraft(BaseModel):
 
 
 def enabled():
+    from core.deployment_role import host_role
+
     return (
-        os.getenv("RENDER", "").lower() == "true"
-        and os.getenv("TRENDFORGE_MANUAL_KITE_ORDERS", "true").lower() == "true"
+        host_role() in {"paper", "orders", "combined"}
+        and os.getenv("RENDER", "").lower() == "true"
+        and os.getenv("TRENDFORGE_MANUAL_KITE_ORDERS", "false").lower() == "true"
+        and os.getenv("TRENDFORGE_LIVE_TRADING_ENABLED", "false").lower() == "true"
         and storage_health()["verified_persistent"] is True
     )
+
+
+def _require_enabled():
+    if not enabled():
+        raise ValueError("Manual orders and global live trading must both be enabled")
+
+
+def _limit(name, default):
+    try:
+        value = Decimal(os.getenv(name, default))
+        if not value.is_finite() or value <= 0:
+            raise ValueError
+        return value
+    except (InvalidOperation, ValueError):
+        raise ValueError(f"Invalid manual order limit: {name}") from None
+
+
+def _check_price(client, symbol, price):
+    key = "NSE:" + symbol
+    quote = client.quote(key).get(key, {})
+    try:
+        last = Decimal(str(quote["last_price"]))
+        if not last.is_finite() or last <= 0:
+            raise ValueError
+        deviation = abs(price - last) / last * 100
+        maximum = _limit("TRENDFORGE_MANUAL_MAX_PRICE_DEVIATION_PERCENT", "5")
+        if deviation > maximum:
+            raise ValueError("Limit price is too far from the latest traded price")
+        for field, lower in (
+            ("lower_circuit_limit", True),
+            ("upper_circuit_limit", False),
+        ):
+            if quote.get(field) is not None:
+                bound = Decimal(str(quote[field]))
+                if not bound.is_finite() or bound <= 0:
+                    raise ValueError
+                if (lower and price < bound) or (not lower and price > bound):
+                    raise ValueError("Limit price is outside exchange circuit limits")
+    except (KeyError, InvalidOperation, TypeError):
+        raise ValueError("A valid Kite price quote is required") from None
+
+
+def _check_value(record):
+    value = Decimal(str(record["limit_price"])) * record["quantity"]
+    if value > _limit("TRENDFORGE_MANUAL_MAX_ORDER_VALUE", "25000"):
+        raise ValueError("Manual order exceeds the per-order value cap")
+    return value
 
 
 def _client(guard=None):
@@ -57,9 +108,13 @@ def _public(record):
 
 
 def prepare(draft, provider, *, database, now, factory=_client):
+    _require_enabled()
     if ".." in draft.symbol:
         raise ValueError("Invalid NSE symbol")
-    profile = factory().profile()
+    client = factory()
+    _check_value(draft.model_dump(mode="json"))
+    _check_price(client, draft.symbol, draft.limit_price)
+    profile = client.profile()
     account = profile.get("user_id")
     if not account or "CNC" not in profile.get("products", []):
         raise ValueError("Kite account is unavailable or delivery trading is disabled")
@@ -118,6 +173,7 @@ def _require_order_window(variety, now):
 
 
 def submit(intent_id, *, database, clock=lambda: datetime.now(TZ), factory=_client):
+    _require_enabled()
     key = PREFIX + intent_id
     with closing(_connect(database)) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
@@ -134,6 +190,22 @@ def submit(intent_id, *, database, clock=lambda: datetime.now(TZ), factory=_clie
             raise ValueError("Order review expired")
         variety = record.get("variety", "regular")
         _require_order_window(variety, now)
+        value = _check_value(record)
+        day = now.date().isoformat()
+        reserved = Decimal(0)
+        for saved in connection.execute(
+            "SELECT value FROM settings WHERE key LIKE ?", (PREFIX + "%",)
+        ):
+            other = json.loads(saved[0])
+            if other.get("submission_date") == day and other.get("status") in {
+                "submitting",
+                "unknown",
+                "accepted",
+            }:
+                reserved += Decimal(str(other["limit_price"])) * other["quantity"]
+        if reserved + value > _limit("TRENDFORGE_MANUAL_MAX_DAILY_VALUE", "100000"):
+            raise ValueError("Manual orders exceed the daily value cap")
+        record["submission_date"] = day
         record["status"] = "submitting"
         connection.execute(
             "UPDATE settings SET value=? WHERE key=?", (json.dumps(record), key)
@@ -143,6 +215,7 @@ def submit(intent_id, *, database, clock=lambda: datetime.now(TZ), factory=_clie
 
     def permit_once():
         nonlocal used
+        _require_enabled()
         now = clock().astimezone(TZ)
         if used or now >= datetime.fromisoformat(record["expires_at"]):
             raise ValueError("Order confirmation expired")
@@ -154,6 +227,8 @@ def submit(intent_id, *, database, clock=lambda: datetime.now(TZ), factory=_clie
         if client.profile().get("user_id") != record["account"]:
             record["status"] = "account_changed"
         else:
+            _check_price(client, record["symbol"], Decimal(record["limit_price"]))
+            _check_value(record)
             broker_id = client.place_order(
                 variety=variety,
                 exchange="NSE",
@@ -178,6 +253,55 @@ def submit(intent_id, *, database, clock=lambda: datetime.now(TZ), factory=_clie
         record["status"] = "unknown" if used else "preflight_failed"
     _save(database, key, record)
     return _public(record)
+
+
+def reconcile_pending(*, database, factory=_client):
+    """Read-only broker recovery. Never retry an ambiguous order submission."""
+    with closing(_connect(database)) as connection:
+        pending = [
+            json.loads(row[0])
+            for row in connection.execute(
+                "SELECT value FROM settings WHERE key LIKE ?", (PREFIX + "%",)
+            )
+            if json.loads(row[0]).get("status") in {"submitting", "unknown"}
+        ]
+    if not pending:
+        return {"checked": 0, "reconciled": 0}
+    client = factory()
+    account = client.profile().get("user_id")
+    book = client.orders()
+    recovered = 0
+    for record in pending:
+        if account != record.get("account"):
+            continue
+        matches = [
+            row
+            for row in book
+            if row.get("tag") == record.get("tag")
+            and row.get("tradingsymbol") == record["symbol"]
+            and row.get("transaction_type") == record["side"]
+            and row.get("quantity") == record["quantity"]
+            and row.get("product") == "CNC"
+            and row.get("exchange") == "NSE"
+            and row.get("variety") == record.get("variety", "regular")
+            and row.get("order_type") == "LIMIT"
+        ]
+        if len(matches) != 1:
+            continue
+        row = matches[0]
+        broker_id = row.get("order_id")
+        if not isinstance(broker_id, str) or not re.fullmatch(
+            r"[A-Za-z0-9_-]{1,64}", broker_id
+        ):
+            continue
+        record.update(
+            status="accepted",
+            broker_order_id=broker_id,
+            broker_status=str(row.get("status", "UNKNOWN"))[:40],
+        )
+        _save(database, PREFIX + record["intent_id"], record)
+        recovered += 1
+    return {"checked": len(pending), "reconciled": recovered}
 
 
 def database_path():

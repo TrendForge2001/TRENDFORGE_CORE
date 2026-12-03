@@ -39,7 +39,8 @@ def manual_kite_router(provider_getter):
             raise HTTPException(401, "Unlock the Kite window again")
         if not orders.enabled():
             raise HTTPException(
-                503, "Manual live placement requires verified Render storage"
+                503,
+                "Manual live placement requires both trading switches and verified Render storage",
             )
 
     @router.post("/unlock")

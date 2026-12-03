@@ -76,7 +76,7 @@ def test_short_portal_passwords_work_and_empty_or_reused_passwords_fail(monkeypa
             report_access.validate_portal_secrets()
 
 
-def test_shared_paper_host_allows_research_unless_reserved(monkeypatch):
+def test_paper_host_rejects_research_even_when_idle(monkeypatch):
     from services.cloud_workload_gate import CloudWorkloadBusy, research_admission
 
     monkeypatch.setenv("RENDER", "true")
@@ -87,7 +87,8 @@ def test_shared_paper_host_allows_research_unless_reserved(monkeypatch):
     def submit(manager):
         return "accepted"
 
-    assert submit(None) == "accepted"
+    with pytest.raises(CloudWorkloadBusy, match="reserved for paper"):
+        submit(None)
     monkeypatch.setenv("TRENDFORGE_RESEARCH_EXECUTION", "disabled")
 
     with pytest.raises(CloudWorkloadBusy, match="reserved for paper"):

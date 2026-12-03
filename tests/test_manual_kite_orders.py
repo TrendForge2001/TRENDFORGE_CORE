@@ -39,6 +39,9 @@ def test_review_confirmation_and_durable_idempotency(
                 }
             ]
 
+        def quote(self, key):
+            return {key: {"last_price": 800.0}}
+
         def place_order(self, **payload):
             self.guard()
             calls.append(payload)

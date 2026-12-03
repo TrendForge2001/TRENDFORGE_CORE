@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
-from api.fundamentals import FundamentalData
+from models.fundamental_data import FundamentalData
 
 
 class BaseProvider(ABC):

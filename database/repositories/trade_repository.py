@@ -164,8 +164,8 @@ class TradeRepository:
         )
 
     def _exit_economics(self, trade, raw_exit, quantity, closed_at, reason):
-        from services.approved_admission import economics
-        from services.execution_costs import exit_economics
+        from execution.evidence import economics
+        from execution.costs import exit_economics
 
         plan = json.loads(trade["paper_plan_json"]) if trade.get("paper_plan_json") else None
         source = economics(plan, trade["entry_price"])

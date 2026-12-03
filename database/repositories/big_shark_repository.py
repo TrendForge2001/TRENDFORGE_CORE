@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 from uuid import uuid4
 
+from core.snapshot_json import serialise
 from database.database import Database
-from services.big_shark_portfolio import serialise
 
 
 class BigSharkSnapshotConflict(ValueError):

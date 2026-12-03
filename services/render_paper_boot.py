@@ -5,9 +5,9 @@ import os
 import secrets
 from contextlib import ExitStack
 
+from core.local_runtime import exclusive_lock
 from core.pc_paper_policy import policy_environment
 from core.storage_config import resolve_storage, storage_health
-from scripts.local_engine_runtime import exclusive_lock
 from services.cloud_paper_storage import prepare_cloud_storage
 
 _LOCK = ExitStack()

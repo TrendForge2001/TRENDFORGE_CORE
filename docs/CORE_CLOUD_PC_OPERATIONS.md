@@ -1,5 +1,7 @@
 # Original cloud URL and PC paper execution
 
+> Historical release guide. See [current operations](../OPERATIONS.md) for host roles, manual order limits and deployment/restart procedures.
+
 Canonical repository: `TrendForge2001/TRENDFORGE_CORE`, branch `main`.
 Original Render service: `trendforge-core`, My Workspace.
 

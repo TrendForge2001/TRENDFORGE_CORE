@@ -18,6 +18,23 @@ def technical_service(database):
     )
 
 
+def address_space_budget(configured_mib, sample):
+    """Leave room for the parent and fail before importing numerical libraries."""
+    cap = int(configured_mib) * 1024**2
+    if cap <= 0:
+        raise ValueError("Research address-space limit must be positive")
+    limit, used = (
+        sample.get("container_memory_limit_bytes"),
+        sample.get("container_memory_bytes"),
+    )
+    if limit is not None and used is not None:
+        available = limit - used - 64 * 1024**2
+        if available < 256 * 1024**2:
+            raise ValueError("Insufficient container headroom for research")
+        cap = min(cap, available)
+    return cap
+
+
 def main(factory=technical_service):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", required=True)
@@ -75,9 +92,12 @@ if __name__ == "__main__":
         import resource
 
         # Bound virtual memory before importing numerical libraries in the child.
-        cap = int(os.getenv("TRENDFORGE_RESEARCH_ADDRESS_SPACE_MIB", "2048")) * 1024**2
-        if cap <= 0:
-            raise ValueError("Research address-space limit must be positive")
+        from services.runtime_pressure import container_sample
+
+        cap = address_space_budget(
+            os.getenv("TRENDFORGE_RESEARCH_ADDRESS_SPACE_MIB", "2048"),
+            container_sample(),
+        )
         soft, hard = resource.getrlimit(resource.RLIMIT_AS)
         cap = min(
             value for value in (cap, soft, hard) if value != resource.RLIM_INFINITY

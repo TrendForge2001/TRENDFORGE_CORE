@@ -13,7 +13,7 @@ from starlette.responses import JSONResponse, RedirectResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from api.admin_auth import (
+from core.admin_contract import (
     ADMIN_API_KEY_ENV,
     ADMIN_API_KEY_HEADER,
     MIN_ADMIN_API_KEY_LENGTH,

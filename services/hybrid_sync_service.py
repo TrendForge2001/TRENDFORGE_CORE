@@ -53,7 +53,7 @@ class LocalOutbox:
 
     @classmethod
     def from_environment(cls) -> "LocalOutbox":
-        from scripts.local_engine_runtime import preflight, paths
+        from core.local_runtime import preflight, paths
         if preflight().get("status") != "ready":
             raise RuntimeError("PC database preflight failed")
         root, _ = paths()

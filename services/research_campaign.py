@@ -78,7 +78,7 @@ def request_research_campaign(app):
         ids = []
         for kind in ("backtest",) if selected else ("scan", "backtest"):
             if selected:
-                from api.research_reports_router import ResearchRequest
+                from models.research_request import ResearchRequest
 
                 overrides = intent["backtest"]
                 allowed_fields = {

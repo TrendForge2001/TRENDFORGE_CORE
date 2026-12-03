@@ -23,6 +23,15 @@ jobs:
       - run: npm --prefix frontend ci --no-audit --no-fund
       - run: npm --prefix frontend run typecheck
       - run: node --test scripts/test_workbench_levels.cjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Rebuild and verify the committed static workbench
+        run: |
+          npm --prefix frontend run build
+          python -m scripts.build_workbench_bundle
+          git diff --exit-code -- frontend/workbench.zip
+
 
   render-deployment:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -67,6 +76,11 @@ jobs:
       - name: Lint and format scoped release code
         run: |
           quality_paths=(
+            core/admin_contract.py core/disclosed_trades.py core/local_runtime.py
+            core/market_timestamp.py core/snapshot_json.py execution/costs.py execution/evidence.py
+            models/engine_contract.py models/fundamental_data.py models/research_request.py
+            services/runtime_scanner.py services/runtime_pressure.py services/manual_kite_orders.py
+            scripts/check_deploy_window.py tests/test_reaudit_runtime.py tests/test_reaudit_manual_safety.py
             services/workbench_export.py tests/test_trade_level_proportions.py
             services/strategy_provenance.py services/paper_trade_audit.py
             services/evaluation_diagnostics.py webapp/evidence_panel.py

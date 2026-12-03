@@ -26,7 +26,10 @@ def _imports(path: Path) -> set[str]:
 def test_api_scanner_service_is_the_application_scanning_boundary():
     scanner_service = API_DIR / "scanner_service.py"
     assert scanner_service.exists()
-    assert "scanner.full_pipeline" in _imports(scanner_service)
+    assert "services.runtime_scanner" in _imports(scanner_service)
+    assert "scanner.full_pipeline" in _imports(
+        API_DIR.parent / "services/runtime_scanner.py"
+    )
 
 
 def test_api_has_no_direct_market_data_provider_imports():

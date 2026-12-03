@@ -255,6 +255,12 @@ def run_configured_order_test():
     raw = os.getenv(ENV, "")
     if not raw:
         return None
+    from services.manual_kite_orders import enabled
+
+    if not enabled():
+        raise ValueError(
+            "Owner order tests require manual orders and global live trading enabled"
+        )
     if (
         len(raw) > 2048
         or os.getenv("RENDER") != "true"
@@ -267,8 +273,13 @@ def run_configured_order_test():
     credentials = resolve_kite_environment().values
 
     def factory(guard):
+        def checked_guard():
+            if not enabled():
+                raise ValueError("Live trading has been disabled")
+            guard()
+
         client = KiteRESTClient(
-            api_key=credentials["KITE_API_KEY"], execution_guard=guard
+            api_key=credentials["KITE_API_KEY"], execution_guard=checked_guard
         )
         client.set_access_token(credentials["KITE_ACCESS_TOKEN"])
         return client

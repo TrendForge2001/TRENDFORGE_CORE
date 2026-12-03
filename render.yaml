@@ -15,7 +15,15 @@ services:
     healthCheckPath: /livez
     envVars:
       - key: TRENDFORGE_RESEARCH_EXECUTION
-        value: "enabled"
+        value: "disabled"
+      - key: TRENDFORGE_OPERATIONS_WORKER_ENABLED
+        value: "true"
+      - key: TRENDFORGE_ROLE
+        value: "paper"
+      - key: TRENDFORGE_MANUAL_KITE_ORDERS
+        value: "false"
+      - key: TRENDFORGE_LIVE_TRADING_ENABLED
+        value: "false"
       - key: TRENDFORGE_EXCEL_PASSWORD
         sync: false
       - key: TRENDFORGE_KITE_WINDOW_PASSWORD
