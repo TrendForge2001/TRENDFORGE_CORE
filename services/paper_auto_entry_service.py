@@ -572,7 +572,7 @@ class PaperAutoEntryService:
             quantity = 0
         if quantity <= 0:
             reasons.append("position_size_zero")
-        if staged and (not is_approved(staged) or staged["annual"]) and quantity < 2:
+        if staged and (not is_approved(staged) or staged["annual"] or staged.get("partial_exits")) and quantity < 2:
             reasons.append("two_shares_required_for_partial_exit")
 
         runtime = getattr(self.paper_service, "runtime", None)

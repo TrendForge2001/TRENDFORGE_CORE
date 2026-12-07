@@ -18,7 +18,7 @@ from scanner.weekly_floor import STRATEGY_ID as WEEKLY_FLOOR_ID
 
 # Indicator corrections invalidate historical promotion evidence as well as
 # strategy edits. Existing paper positions retain their exit-only lineage.
-REGISTRY_VERSION = "strategy-v16-bullish-scanners-only"
+REGISTRY_VERSION = "strategy-v17-gemini-loss-controls"
 
 
 @dataclass(frozen=True, slots=True)
@@ -747,6 +747,57 @@ _V10_STRATEGIES = STRATEGIES
 from scanner.approved_strategies import definition as approved_definition
 
 STRATEGIES = tuple(approved_definition(item) for item in STRATEGIES)
+_PRE_GEMINI_STRATEGIES = STRATEGIES
+from scanner.gemini_policy import (
+    PIVOT as GEMINI_PIVOT,
+    SWING as GEMINI_SWING,
+    POSITIONAL as GEMINI_POSITIONAL,
+)
+
+
+def _gemini_definition(item):
+    key = item.strategy_id
+    if key not in GEMINI_SWING | GEMINI_POSITIONAL | {GEMINI_PIVOT}:
+        return item
+    return replace(
+        item,
+        paper_eligible=key != GEMINI_PIVOT,
+        implementation_status="gemini_research_only"
+        if key == GEMINI_PIVOT
+        else item.implementation_status,
+        risk_rules=(
+            "At most three positions; each capped at 33% of equity. Positional pair defaults to 2% planned risk; swing sizing uses max(structural distance, 3.5% of entry), rejecting structural stops below 2%. Fees and slippage remain additional risk.",
+        ),
+        target_rules=item.target_rules
+        if key in GEMINI_POSITIONAL
+        else (
+            "RSI-volume swing: book half at 1.5 effective R and move remaining stop to breakeven. Pivot research: require 1.5 effective R and at least 4% upside.",
+        ),
+        stoploss_rules=item.stoploss_rules
+        if key in GEMINI_POSITIONAL
+        else (
+            "Hard protective stop monitored intrabar; opening gaps fill at the observed price, so loss can exceed planned R.",
+        ),
+        exit_rules=(
+            "Keep annual partial-profit and support exits; disable premature BEARISH_SETUP_EXIT.",
+        )
+        if key in GEMINI_POSITIONAL
+        else item.exit_rules,
+        entry_rules=(
+            *item.entry_rules,
+            "NIFTY 50 completed daily close must exceed its daily EMA50; missing index evidence blocks entry.",
+        )
+        if key in GEMINI_SWING
+        else item.entry_rules,
+        notes=(
+            *item.notes,
+            "Gemini revision invalidates earlier validation. Pivot model is quarantined from paper; fresh research is required.",
+        ),
+    )
+
+
+STRATEGIES = tuple(_gemini_definition(item) for item in STRATEGIES)
+
 _PRE_SCOPE_STRATEGIES = STRATEGIES
 _SUSPENDED_BY_ID = {
     item.strategy_id: replace(

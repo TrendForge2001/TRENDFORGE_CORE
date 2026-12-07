@@ -60,6 +60,7 @@ class PortfolioBacktestService:
         from scanner.approved_strategies import (
             VERSION as APPROVED_VERSION,
         )
+        from scanner.gemini_policy import SWING as GEMINI_SWING
         from scanner.vwma_yearly import STRATEGY_ID as VWMA_YEARLY_ID
         from scanner.weekly_floor import STRATEGY_ID as WEEKLY_FLOOR_ID
 
@@ -493,7 +494,9 @@ class PortfolioBacktestService:
                         "next_native_candle_open_with_actual_fill_revalidation"
                     ),
                     "exit_confirmation_interval": profile.interval,
-                    "risk_fraction": 0.005,
+                    "risk_fraction": result["metrics"].get(
+                        "effective_research_risk_fraction"
+                    ),
                     "risk_basis": "conditional_reference_unless_explicit_hard_stop",
                     "loss_control_profile": result["metrics"].get(
                         "loss_control_profile"
@@ -503,7 +506,8 @@ class PortfolioBacktestService:
                         "effective_research_risk_fraction"
                     ),
                     "partial_exits": approved_context.horizon
-                    in {"medium_term", "long_term"},
+                    in {"medium_term", "long_term"}
+                    or strategy_id in GEMINI_SWING,
                     "square_off_ist": "15:00" if mode == "intraday" else None,
                     "short_borrow_assumed": short_borrow_available,
                     "tick_size_assumption": tick_size,

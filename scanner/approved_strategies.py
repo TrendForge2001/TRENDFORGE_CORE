@@ -9,14 +9,17 @@ from types import SimpleNamespace
 
 import pandas as pd
 
+from scanner import gemini_policy
 from scanner.ema_pivot_setups import EMA_PIVOT_SETUPS
 from scanner.portfolio_policy import number
 from scanner.vwma_yearly import entry_plan as annual_plan
 from scanner.vwma_yearly import opening_gap_exit, stop_conditions
 
 LEGACY_VERSION = "approved-horizon-strategies-v1"
-VERSION = "approved-horizon-strategies-v2-ema-periods"
-SUPPORTED_VERSIONS = frozenset({LEGACY_VERSION, VERSION})
+EMA_VERSION = "approved-horizon-strategies-v2-ema-periods"
+
+VERSION = gemini_policy.VERSION
+SUPPORTED_VERSIONS = frozenset({LEGACY_VERSION, EMA_VERSION, VERSION})
 STATUS = "approved_horizon_execution"
 IDS = (
     "tf_intraday_ema9_20_momentum",
@@ -69,6 +72,7 @@ KEYS = (
     ),
     "FIB_MONTH_LOW",
     "EMA_RESEARCH_BARS",
+    *gemini_policy.REGIME_COLUMNS,
 )
 
 
@@ -77,12 +81,16 @@ def active(key):
         return False
     from scanner.strategy_registry import get_strategy
 
-    return get_strategy(key).get("implementation_status") == STATUS
+    return get_strategy(key).get("implementation_status") in {
+        STATUS,
+        "gemini_research_only",
+    }
 
 
-def horizons(key, *, policy_version=VERSION):
+def horizons(key, *, policy_version=None):
+    policy_version = policy_version or VERSION
     n = NUMBERS[key]
-    if policy_version == VERSION:
+    if policy_version != LEGACY_VERSION:
         if n in (5, 6, 16, 17, 18, 19):
             return ("long_term",)
         if n in (12, 13):
@@ -117,12 +125,13 @@ def context_for(
     horizon=None,
     tick_size=0.05,
     liquidity_confirmation=False,
-    policy_version=VERSION,
+    policy_version=None,
 ):
+    policy_version = policy_version or VERSION
     if policy_version not in SUPPORTED_VERSIONS:
         raise ValueError("Unsupported approved policy version")
     allowed = horizons(key, policy_version=policy_version)
-    if horizon is None and policy_version == VERSION and "short_term" in allowed:
+    if horizon is None and policy_version != LEGACY_VERSION and "short_term" in allowed:
         horizon = "short_term"
     if horizon is None:
         horizon = (
@@ -474,6 +483,10 @@ def plan_for(key, row, context, *, entry=None):
         else None,
         last_candle_at=None,
     )
+    if context.policy_version == gemini_policy.VERSION:
+        if key in gemini_policy.SWING and not gemini_policy.regime_pass(row):
+            return {}
+        plan = gemini_policy.protect(plan)
     return plan
 
 
@@ -542,7 +555,10 @@ def closed_exit(previous, row, position, context):
             key not in VWMA or momentum(row, -1)
         ):
             reason = "SELLING_VOLUME_SUPPORT_EXIT"
-        elif bearish_setup(key, previous, row, context):
+        elif not (
+            position.get("policy_version") == gemini_policy.VERSION
+            and key in gemini_policy.POSITIONAL
+        ) and bearish_setup(key, previous, row, context):
             reason = "BEARISH_SETUP_EXIT"
         elif position.get("partial_taken"):
             confirmed = above_volume(row)
@@ -653,6 +669,8 @@ def evaluate(previous, row, context, key):
         liquidity_confirmation=context.liquidity_confirmation,
     )
     checks = native_entry_checks(key, previous, row, context)
+    if context.policy_version == gemini_policy.VERSION and key in gemini_policy.SWING:
+        checks["nifty50_close_above_daily_ema50"] = gemini_policy.regime_pass(row)
     raw_pass = all(checks.values())
     only_exit = exit_only(key, context.mode)
     plan = {} if only_exit else plan_for(key, row, context)
@@ -671,6 +689,11 @@ def evaluate(previous, row, context, key):
         ) < (14, 30)
     entered = all(checks.values()) and not only_exit
     exit_now = raw_pass if only_exit else bearish_setup(key, previous, row, context)
+    if (
+        context.policy_version == gemini_policy.VERSION
+        and key in gemini_policy.POSITIONAL
+    ):
+        exit_now = False
     return dict(
         strategy_id=key,
         status="evaluated",
@@ -698,7 +721,7 @@ def evaluate(previous, row, context, key):
         if exit_now and not entered
         else None,
         exit_only=only_exit,
-        paper_eligible=True,
+        paper_eligible=key != gemini_policy.PIVOT,
         policy_version=VERSION,
         horizon=context.horizon,
         limitations=[

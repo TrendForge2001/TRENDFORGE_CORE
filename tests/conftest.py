@@ -125,13 +125,15 @@ def annual_v10_policy(monkeypatch, request):
 
 @pytest.fixture
 def previous_horizon_scope(monkeypatch):
-    """Replay the prior 21-strategy catalog; current scope has separate coverage."""
+    """Replay pre-Gemini rules; current scope and revised execution have separate coverage."""
+    import scanner.approved_strategies as approved
+    monkeypatch.setattr(approved, "VERSION", approved.EMA_VERSION)
     import scanner.strategy_registry as registry
     import scanner.strategy_horizons as horizons
     import scanner.strategy_scope as scope
     import scanner.multi_strategy_engine as engine
 
-    definitions = registry._PRE_SCOPE_STRATEGIES
+    definitions = registry._PRE_GEMINI_STRATEGIES
     monkeypatch.setattr(registry, "STRATEGIES", definitions)
     monkeypatch.setattr(
         registry, "_BY_ID", {row.strategy_id: row for row in definitions}

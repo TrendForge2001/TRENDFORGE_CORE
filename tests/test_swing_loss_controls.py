@@ -2,6 +2,9 @@ import pytest
 
 from backtest.swing_loss_controls import PROFILE, apply
 
+# Freeze the original independent research profile; current shared controls have separate coverage.
+pytestmark = pytest.mark.usefixtures("previous_horizon_scope")
+
 EMA = "tf_swing_ema20_50_rsi_volume"
 PIVOT = "tf_ema20_50_bullish_pivot"
 

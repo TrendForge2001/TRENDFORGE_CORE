@@ -45,7 +45,7 @@ def validate_workspace_strategy(mode: str, strategy_id: str | None) -> dict | No
         raise ValueError("Choose a supported scanner strategy for this timeframe")
     from scanner.strategy_scope import require_entry_scope
 
-    require_entry_scope(strategy_id, mode=mode)
+    require_entry_scope(strategy_id, mode=mode, allow_research=True)
     return definition
 
 

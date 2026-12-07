@@ -13,7 +13,7 @@ from services.trading_calendar import (
     normalize_calendar,
 )
 
-VERSION = "approved-paper-admission-v3-calendar"
+VERSION = "approved-paper-admission-v4-gemini"
 FIELDS = (
     "capital",
     "cash_reserve",
@@ -189,12 +189,20 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
         now.date(), **calendar_arguments(policy["calendar"])
     ) or not time(9, 30) <= now.time().replace(tzinfo=None) < time(14, 45):
         reasons.append("outside_nse_entry_window")
-    risk_budget = (
-        max(0, state["equity"])
-        * min(policy["staged_risk_percent"], policy["risk_per_trade_percent"])
-        / 100
+    from scanner.gemini_policy import POSITIONAL, revised
+
+    gemini = revised(plan)
+    if gemini and plan.get("research_only"):
+        reasons.append("strategy_quarantined_to_research")
+    fraction = (
+        (0.02 if plan["strategy_id"] in POSITIONAL else 0.005)
+        if gemini
+        else min(policy["staged_risk_percent"], policy["risk_per_trade_percent"]) / 100
     )
-    initial_budget = policy["capital"] * policy["risk_per_trade_percent"] / 100
+    risk_budget = max(0, state["equity"]) * fraction
+    initial_budget = policy["capital"] * (
+        fraction if gemini else policy["risk_per_trade_percent"] / 100
+    )
     available = max(
         0,
         min(
@@ -206,6 +214,7 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
     )
     budget = min(
         available,
+        max(0, state["equity"]) * 0.33 if gemini else available,
         policy["capital"] * policy["max_capital_per_trade_percent"] / 100,
         allocation if allocation is not None else available,
     )
@@ -213,6 +222,10 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
     reference_cost = sign * (entry - reference_fill) + execution_costs.fee(
         entry + reference_fill, 1, costs
     )
+    if gemini and plan.get("sizing_distance"):
+        reference_cost = max(
+            plan["sizing_distance"], sign * (entry - reference_fill)
+        ) + execution_costs.fee(entry + reference_fill, 1, costs)
     fixed_risk_cost = (
         costs["overnight_delivery_exit_charge"] if plan["mode"] != "intraday" else 0.0
     )
@@ -230,13 +243,15 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
         if entry > 0 and reference_cost > 0
         else 0
     )
-    if quantity < (2 if plan.get("annual") else 1):
+    if quantity < (2 if plan.get("annual") or plan.get("partial_exits") else 1):
         reasons.append(
             "two_shares_required_for_partial_exit"
-            if plan.get("annual")
+            if plan.get("annual") or plan.get("partial_exits")
             else "position_size_zero"
         )
     targets = [(target, quantity)] if target is not None else []
+    if plan.get("partial_exits"):
+        targets.append((plan["partial_target"], quantity // 2))
     if plan.get("annual"):
         targets = [
             (plan["partial_target"], quantity // 2),

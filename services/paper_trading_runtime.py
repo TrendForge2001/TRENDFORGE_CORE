@@ -149,7 +149,7 @@ class PaperTradingRuntime:
 
         if (
             staged
-            and (not is_approved(staged) or staged["annual"])
+            and (not is_approved(staged) or staged["annual"] or staged.get("partial_exits"))
             and quantity < 2
             and (not getattr(order, "restoring", False) or not staged["partial_taken"])
         ):
@@ -569,6 +569,8 @@ class PaperTradingRuntime:
                         if plan["trailing"] or plan.get("policy_version")
                         else position.average_price
                     )
+                    if plan.get("move_stop_to_breakeven"):
+                        next_stop = max(position.stoploss, position.average_price)
                     next_plan["stoploss"] = next_stop
                     leg = self.trades.partial_close(
                         self._trade_ids[symbol],

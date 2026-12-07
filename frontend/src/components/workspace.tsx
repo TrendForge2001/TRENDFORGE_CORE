@@ -67,6 +67,8 @@ const guardrails = z.object({
   cost_bps: z.number().min(0).max(1000),
   slippage_bps: z.number().min(0).max(1000),
 });
+const positionalRiskDefault = (id?: string) =>
+  id === "tf_medium_ema50_100" || id === "tf_long_ema100_200" ? 2 : 0.5;
 const defaults = {
   initial_capital: 100000,
   risk_percent: 0.5,
@@ -116,7 +118,7 @@ function Launcher({
   const [institutionalSignal, setInstitutionalSignal] = useState("");
   const [values, setValues] = useState<Record<keyof typeof defaults, string>>(
     Object.fromEntries(
-      Object.entries(defaults).map(([key, value]) => [key, String(value)]),
+      Object.entries(defaults).map(([key, value]) => [key, String(key === "risk_percent" ? positionalRiskDefault(first?.strategy_id) : value)]),
     ) as Record<keyof typeof defaults, string>,
   );
   const [failure, setFailure] = useState("");
@@ -226,6 +228,7 @@ function Launcher({
             value={strategy?.strategy_id ?? ""}
             onChange={(event) => {
               setStrategyId(event.target.value);
+              setValues((old) => ({ ...old, risk_percent: String(positionalRiskDefault(event.target.value)) }));
               setHorizon("");
               setBorrow(false);
               setMove(false);

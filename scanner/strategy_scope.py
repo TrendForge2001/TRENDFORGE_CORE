@@ -27,10 +27,17 @@ def effective_modes(values=None):
     return output
 
 
-def require_entry_scope(strategy_id, *, mode, horizon=None):
+def require_entry_scope(strategy_id, *, mode, horizon=None, allow_research=False):
     from scanner.strategy_registry import get_strategy
 
     definition = get_strategy(strategy_id)
+    if (
+        definition.get("implementation_status") == "gemini_research_only"
+        and not allow_research
+    ):
+        raise ValueError(
+            "This strategy is quarantined to research; paper entries are disabled"
+        )
     if definition.get("implementation_status") == "suspended_bearish":
         raise ValueError("Bearish strategies are paused for new scans and entries")
     if definition.get("implementation_status") == "suspended_horizon" or (

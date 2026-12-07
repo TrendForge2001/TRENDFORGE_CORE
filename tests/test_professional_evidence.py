@@ -203,7 +203,7 @@ def test_restart_restores_monitorable_positions_without_enabling_entries(ledger)
 
 
 def test_new_paper_rules_and_registry_identity_survive_restart_and_close(ledger):
-    from tests.test_approved_horizon_strategies import pair
+    from tests.test_gemini_strategy_revision import setup as pair
 
     key, context, _, row = pair(3)
     from scanner.approved_strategies import plan_for
@@ -215,7 +215,7 @@ def test_new_paper_rules_and_registry_identity_survive_restart_and_close(ledger)
             symbol="ABC",
             side="BUY",
             price=plan["entry"],
-            quantity=1,
+            quantity=2,
             stoploss=plan["stoploss"],
             target2=0,
             trade_mode="swing",

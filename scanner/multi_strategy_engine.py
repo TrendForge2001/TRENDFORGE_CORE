@@ -643,7 +643,7 @@ class MultiStrategyEngine:
         from scanner.strategy_scope import require_entry_scope
 
         for strategy in strategies:
-            require_entry_scope(strategy["strategy_id"], mode=context.mode, horizon=horizon)
+            require_entry_scope(strategy["strategy_id"], mode=context.mode, horizon=horizon, allow_research=True)
 
         evaluations: list[dict[str, Any]] = []
         for strategy in strategies:
@@ -679,6 +679,14 @@ class MultiStrategyEngine:
             item for item in evaluations
             if item.get("status") == "evaluated"
             and item.get("signal") == "BUY"
+            # Explicit research scans remain possible, but quarantine cannot
+            # boost another strategy's production consensus.
+            and (
+                len(strategies) == 1
+                or item["strategy_id"] != "tf_ema20_50_bullish_pivot"
+                or get_strategy(item["strategy_id"])["implementation_status"]
+                != "gemini_research_only"
+            )
             and not item.get("confirmation_only")
         ]
         sells = [item for item in evaluations if item.get("status") == "evaluated" and item.get("signal") == "SELL" and not item.get("confirmation_only")]

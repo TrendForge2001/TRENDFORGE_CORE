@@ -93,7 +93,9 @@ def test_real_report_keeps_technical_component_when_institutional_trades_missing
     assert report["market_error"] is None
     assert report["price"]["bar_date"] == "2026-11-20"
     assert len(report["candles"]) == 252
-    assert len(market.calls) == 1
+    assert (
+        len(market.calls) == 2
+    )  # Stock history plus independently fetched NIFTY 50 regime.
     assert report["technical_assessment"]["status"] == "READY"
     assert 0 <= report["technical_assessment"]["score"] <= 60
     assert report["rating"]["rating"] == "INSUFFICIENT_DATA"

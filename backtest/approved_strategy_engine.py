@@ -50,7 +50,7 @@ class ApprovedStrategyBacktestEngine:
         disk_rows=None,
         evaluation_start=None,
         loss_control_profile="auto",
-        risk_fraction=0.005,
+        risk_fraction=None,
         max_positions=MAX_POSITIONS,
         move_stop_after_partial=False,
     ):
@@ -94,6 +94,16 @@ class ApprovedStrategyBacktestEngine:
                 raise ValueError(
                     "Loss-control profile is for independent long swing research only"
                 )
+        from scanner import gemini_policy
+
+        gemini = (
+            context.policy_version == gemini_policy.VERSION
+            and strategy_id in gemini_policy.TARGETED
+        )
+        if risk_fraction is None:
+            risk_fraction = (
+                0.02 if gemini and strategy_id in gemini_policy.POSITIONAL else 0.005
+            )
         if number(risk_fraction) is None or not 0 < risk_fraction <= 0.02:
             raise ValueError("Risk fraction must be above zero and at most 2%")
         if loss_control_profile:
@@ -103,7 +113,8 @@ class ApprovedStrategyBacktestEngine:
         if type(move_stop_after_partial) is not bool:
             raise ValueError("The partial-profit stop must be on or off")
         if policy and (
-            risk_fraction != 0.005
+            risk_fraction
+            != (0.02 if gemini and strategy_id in gemini_policy.POSITIONAL else 0.005)
             or max_positions != MAX_POSITIONS
             or move_stop_after_partial
         ):
@@ -425,6 +436,8 @@ class ApprovedStrategyBacktestEngine:
                     )
                     continue
                 budget = available * candidate["score"] / total_score
+                if gemini:
+                    budget = min(budget, max(0.0, opening_equity) * 0.33)
                 if loss_control_profile:
                     from backtest.swing_loss_controls import apply
 
@@ -445,6 +458,12 @@ class ApprovedStrategyBacktestEngine:
                 )
                 if loss_control_profile:
                     reference_risk = plan["sizing_risk_per_share"]
+                if gemini and plan.get("sizing_distance"):
+                    stop_fill = plan["stoploss"] * (1 - slip)
+                    reference_risk = (
+                        max(plan["sizing_distance"], fill - stop_fill)
+                        + (fill + stop_fill) * rate
+                    )
                 qty = min(
                     math.floor(budget / (fill * (1 + rate))),
                     math.floor(risk_budget / reference_risk),
@@ -503,7 +522,7 @@ class ApprovedStrategyBacktestEngine:
                             reject(symbol, entry_stamp, reason)
                         continue
                     qty, risk_budget = gate["quantity"], gate["risk_budget"]
-                if qty < (2 if plan["annual"] else 1):
+                if qty < (2 if plan["annual"] or plan.get("partial_exits") else 1):
                     reject(symbol, stamp, "insufficient_reference_risk_or_cash_budget")
                     continue
                 fee = qty * fill * rate
@@ -593,7 +612,8 @@ class ApprovedStrategyBacktestEngine:
                     continue
                 target = position.get("target")
                 if (
-                    position["annual"]
+                    (position["annual"] or position.get("partial_exits"))
+                    and position["quantity"] >= 2
                     and not position["partial_taken"]
                     and row["high"] >= position["partial_target"]
                 ):
@@ -601,13 +621,20 @@ class ApprovedStrategyBacktestEngine:
                         symbol,
                         max(float(row["open"]), position["partial_target"]),
                         stamp,
-                        "R1_PARTIAL_PROFIT",
+                        "R1_PARTIAL_PROFIT"
+                        if position["annual"]
+                        else "SWING_1_5R_PARTIAL_PROFIT",
                         position["quantity"] // 2,
                         limit=position["partial_target"],
                     )
                     position["partial_taken"] = True
-                    if move_stop_after_partial:
+                    if move_stop_after_partial or position.get(
+                        "move_stop_to_breakeven"
+                    ):
                         position["breakeven_stop"] = True
+                        position["stoploss"] = max(
+                            position["stoploss"], position["entry_price"]
+                        )
                 favorable = float(row["high"] if sign > 0 else row["low"])
                 if target is not None and sign * (favorable - target) >= 0:
                     raw = (

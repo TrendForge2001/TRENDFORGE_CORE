@@ -170,7 +170,9 @@ def test_old_plans_restore_and_advance_but_cannot_open_another_position(
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "paper.db"))
     initialize_database()
     key, _, previous, row = pair(n)
-    context = rules.context_for(key, mode, horizon=horizon)
+    context = rules.context_for(
+        key, mode, horizon=horizon, policy_version=rules.EMA_VERSION
+    )
     plan = rules.plan_for(key, row, context)
     kwargs = dict(
         entry=plan["entry"],
@@ -179,7 +181,7 @@ def test_old_plans_restore_and_advance_but_cannot_open_another_position(
         mode=mode,
     )
     assert validate(key, plan, restoring=True, **kwargs)
-    with pytest.raises(ValueError, match="paused"):
+    with pytest.raises(ValueError, match="paused|current"):
         validate(key, plan, **kwargs)
     repo = TradeRepository()
     repo.save(

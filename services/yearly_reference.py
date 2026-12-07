@@ -100,6 +100,44 @@ class YearlyReferenceCache:
                         self._levels.popitem(last=False)
         out = add_native(attach_references(frame, maps))
         out.attrs["annual_reference_rows"] = rows
+        from scanner.approved_strategies import VERSION as current_version
+        from scanner.gemini_policy import VERSION as gemini_version
+
+        if interval == "1d" and current_version == gemini_version:
+            from scanner.gemini_policy import attach_regime
+
+            observed_index = local_now(now)
+            regime_key = (
+                "nifty50-regime",
+                observed_index.date(),
+                (observed_index.hour, observed_index.minute) >= (15, 30),
+            )
+            with self._lock:
+                cached_regime = self._levels.get(regime_key)
+            needed_start = local_now(frame.index[0]) - pd.Timedelta(days=90)
+            if cached_regime is None or cached_regime["start"] > needed_start:
+                try:
+                    batch, _ = market_data.batch_candles_with_errors(
+                        ["NIFTY 50"],
+                        period=f"{max(365, (observed_index - needed_start).days + 1)}d",
+                        interval="1d",
+                    )
+                    raw_index = batch.get("NIFTY 50")
+                    daily_index = (
+                        daily_history(raw_index, now=now)
+                        if raw_index is not None
+                        else None
+                    )
+                except Exception:
+                    daily_index = None
+                # Cache failure too: no repeated provider flood for each stock.
+                cached_regime = {"daily": daily_index, "start": needed_start}
+                with self._lock:
+                    self._levels[regime_key] = cached_regime
+                    self._levels.move_to_end(regime_key)
+                    while len(self._levels) > 1024:
+                        self._levels.popitem(last=False)
+            out = attach_regime(out, cached_regime["daily"])
         return out
 
 

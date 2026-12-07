@@ -325,4 +325,4 @@ def test_render_validation_caps_provider_batches_without_dropping_symbols(
     assert max(len(batch) for batch, _ in batches) <= 5
     assert set(
         s for batch, interval in batches if interval == "1d" for s in batch
-    ) == set(symbols)
+    ) == set(symbols) | {"NIFTY 50"}

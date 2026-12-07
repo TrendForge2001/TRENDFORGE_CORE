@@ -20,7 +20,7 @@ def test_registry_has_unique_ids_and_expected_sources():
     assert readiness["user_notebook_strategies"] == 4
     assert readiness["user_analysis_strategies"] == 5
     assert readiness["research_ema_pivot_scanners"] == 3
-    assert readiness["paper_eligible_strategies"] == 7
+    assert readiness["paper_eligible_strategies"] == 6
     assert readiness["intraday_short_strategies"] == 0
     assert readiness["template_strategies"] == 0
     assert readiness["execution_wiring"] == "R72.5.6_restart_safe_strategy_paper"

@@ -58,10 +58,23 @@ def validate(key, plan, *, entry, stop, target, mode, restoring=False):
     expected = from_signal(key, plan, entry)
     if mode != expected["mode"] or (not is_basket and rules.exit_only(key, mode)):
         raise ValueError("Approved paper direction or mode mismatch")
-    for field in ("side", "direction", "annual", "stop_is_resting_order", "trailing"):
+    for field in (
+        "side",
+        "direction",
+        "annual",
+        "stop_is_resting_order",
+        "trailing",
+        "partial_exits",
+        "move_stop_to_breakeven",
+        "research_only",
+        "bearish_exit_policy",
+    ):
         if plan.get(field) != expected.get(field):
             raise ValueError("Approved paper plan policy mismatch")
     for field in (
+        "sizing_distance",
+        "strategy_risk_fraction",
+        "capital_fraction_cap",
         "initial_stop",
         "initial_stoploss",
         "partial_target",
