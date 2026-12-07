@@ -171,7 +171,7 @@ def test_paper_handoff_rejects_non_executable_scans(book, monkeypatch, state):
     def get_quotes(symbols, *, now):
         assert state in {"invalid_price", "unavailable_quote"}
         return (
-            {symbols[0]: {"last_price": 113, "timestamp": now.isoformat()}}
+            {symbols[0]: {"last_price": 136, "timestamp": now.isoformat()}}
             if state == "invalid_price"
             else {},
             {},

@@ -45,19 +45,21 @@ def test_filters_then_pivot_and_reward_room(monkeypatch):
     s1_entry = ema_pivot_basket.evaluate(bars)
     assert s1_entry["status"] == "candidate"
     assert s1_entry["pivot_name"] == "S1"
-    assert s1_entry["exit"] == 100.8
-    assert s1_entry["final_exit"] == 103.0
+    # P is only 0.3% above the fill and cannot pay modeled costs.
+    assert s1_entry["exit"] == 103.0
+    assert s1_entry["final_exit"] == 105.0
     assert s1_entry["stop_reference"] == 98.0
 
-    pivot["R1"] = 100.25
+    pivot.update(P=100.0, R1=100.25)
     above_r1 = ema_pivot_basket.evaluate(bars)
-    assert above_r1["status"] == "wait"
-    assert "below R1" in above_r1["reason"] or "S1 <" in above_r1["reason"]
+    assert above_r1["status"] == "candidate"
+    assert above_r1["exit"] == 105.0
+    assert above_r1["final_exit"] == 108.0
 
     pivot.update(P=100.8, R1=103.0, S2=0, S3=-2)
     missing_stop = ema_pivot_basket.evaluate(bars)
     assert missing_stop["status"] == "wait"
-    assert "S2 or S3" in missing_stop["reason"]
+    assert "S2/S3" in missing_stop["reason"]
 
 
 def test_pacing_applies_only_to_basket_calls_and_across_batches(monkeypatch):

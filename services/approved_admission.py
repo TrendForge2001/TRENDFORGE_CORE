@@ -17,6 +17,15 @@ def prepare(key, source, raw, policy):
     ):
         raw = existing["entry_raw_price"]
     price = execution_costs.fill(raw, sign, costs, opening=True)
+    from services import basket_paper_plan as basket
+
+    if key == basket.STRATEGY_ID and source.get("policy_version") == basket.VERSION:
+        source = {
+            **source,
+            "planning_costs": costs,
+            "planning_budget": policy["capital"]
+            * min(0.5, policy["max_capital_per_trade_percent"] / 100),
+        }
     plan = from_signal(key, source, price)
     plan["execution_economics"] = {
         "costs": costs,

@@ -1,5 +1,9 @@
 # Strategy Basket S1/P paper policy
 
+Historical v2 policy. The current v3 entry and target rules are documented in
+[STRATEGY_BASKET_OPEN_BANDS.md](STRATEGY_BASKET_OPEN_BANDS.md). Existing v2
+positions retain the rules below; new entries use v3.
+
 Approved by the owner on 7 December 2026. New scans retain daily close within
 1% above EMA20 and EMA50, Wilder RSI14 >50 and volume >SMA20. They do not require
 a same-day yearly-pivot touch or minimum 2R. The distinct VWMA strategy is unchanged.

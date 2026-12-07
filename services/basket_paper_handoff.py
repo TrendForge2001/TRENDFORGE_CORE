@@ -90,7 +90,7 @@ def deliver(repository, auto_entry, quotes, *, now, stopped_at, guard):
             skipped.append(
                 {
                     "symbol": row["symbol"],
-                    "reasons": ["quote_invalidates_s1_pivot_plan"],
+                    "reasons": ["quote_has_no_valid_pivot_stop_or_target"],
                 }
             )
             continue

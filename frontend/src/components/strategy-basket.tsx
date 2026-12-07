@@ -93,7 +93,7 @@ export default function StrategyBasket() {
     <header className="page-heading"><div><h1>Strategy Basket</h1><p>Nifty Total Market · Daily EMA 20/50 and yearly Fibonacci pivots</p></div></header>
     <section className="panel streak-catalog">
       <p>Close must be within 1% above both EMAs. Wilder RSI-14 must exceed 50, and volume must exceed SMA-20.</p>
-      <p>Enter from yearly S1 or P when EMA, RSI and volume qualify; no same-day pivot touch or minimum 2R is required. S1 entries take 50% profit at P and the balance at R1. P entries take 50% at R1 and manage the balance toward R2–R3. Use S2 as the stop, with S3 as fallback. The shared paper account allows two positions, each using up to 50% capital including entry fees.</p>
+      <p>EMA, RSI and volume determine entry eligibility; price need not be between S1 and R1 or touch a pivot. Use the next higher yearly pivots as targets, skipping levels that cannot cover modeled trading costs. Take half at the first viable target and the balance at the next; if only R3 remains, exit the full position there. No minimum 2R is required. Use S2 as the stop, with S3 as fallback when S2 is not below the fill. The shared paper account allows two positions, each using up to 50% capital including entry fees.</p>
       <p className="muted">Kite requests start at least 3.25 seconds apart for this scan. Batches are saved on the server. Keep this page open to continue scanning and resume from the last saved batch after reopening.</p>
       <p>Scan and send to paper queues qualifying setups from the completed scan. Paper automation must be on before the executor can enter them.</p>
       <div className="paper-tabs">
@@ -110,7 +110,7 @@ export default function StrategyBasket() {
         ["Constituents", scope.stale_membership ? "Cached membership" : "NSE membership"],
       ]} /></div>}
       {error && <p role="alert" className="negative">{error}</p>}
-      {scope && scope.basket_policy_version !== "ema-yearly-pivot-basket-paper-v2-s1" && <p className="warning">Saved results use earlier pivot rules. Start a fresh scan to apply S1/P entries and the new allocation.</p>}
+      {scope && scope.basket_policy_version !== "ema-yearly-pivot-basket-paper-v3-open-bands" && <p className="warning">Saved results use earlier pivot rules. Start a fresh scan to apply unrestricted pivot bands and current trade plans.</p>}
       {scope && !running && rows.length < scope.count && <p className="warning">Partial results. {scope.count - rows.length} stocks remain unevaluated.</p>}
       {previous && previous.id !== runId && <button className="button" onClick={() => setShowPrevious(!showPrevious)}>
         {showPrevious ? "Show current scan" : "Show last completed basket"}
@@ -124,7 +124,7 @@ export default function StrategyBasket() {
             <tr><th scope="row">EMA proximity</th><td>Within 1% above EMA-20 and EMA-50</td><td>{stages.ema}</td></tr>
             <tr><th scope="row">RSI</th><td>Wilder RSI-14 above 50</td><td>{priorMomentumEvidenceMissing ? "Available on a fresh scan" : stages.rsi}</td></tr>
             <tr><th scope="row">Volume</th><td>Volume above SMA-20 after the RSI filter</td><td>{stages.volume}</td></tr>
-            <tr><th scope="row">Pivot plan</th><td>S1 → P/R1 or P → R1–R3; S2/S3 stop</td><td>{stages.pivot}</td></tr>
+            <tr><th scope="row">Pivot plan</th><td>Targets above the fill and an S2/S3 stop below it; no S1–R1 entry range</td><td>{stages.pivot}</td></tr>
           </tbody>
         </table>
       </section>}

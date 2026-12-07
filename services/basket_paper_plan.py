@@ -5,8 +5,9 @@ from scanner.vwma_yearly import entry_plan, participation, stop_conditions
 STRATEGY_ID = "tf_ema20_50_yearly_pivot_basket"
 NAME = "EMA 20/50 · Yearly Fibonacci Basket"
 LEGACY_VERSION = "ema-yearly-pivot-basket-paper-v1"
-VERSION = "ema-yearly-pivot-basket-paper-v2-s1"
-SUPPORTED_VERSIONS = {LEGACY_VERSION, VERSION}
+S1_VERSION = "ema-yearly-pivot-basket-paper-v2-s1"
+VERSION = "ema-yearly-pivot-basket-paper-v3-open-bands"
+SUPPORTED_VERSIONS = {LEGACY_VERSION, S1_VERSION, VERSION}
 
 
 def legacy_plan_at_fill(source, price):
@@ -38,7 +39,7 @@ def legacy_plan_at_fill(source, price):
     }
 
 
-def plan_at_fill(source, price):
+def s1_plan_at_fill(source, price):
     if source.get("policy_version") == LEGACY_VERSION:
         return legacy_plan_at_fill(source, price)
     from scanner.portfolio_policy import number
@@ -78,7 +79,7 @@ def plan_at_fill(source, price):
     risk = price - stop
     return {
         "strategy_id": STRATEGY_ID,
-        "policy_version": VERSION,
+        "policy_version": S1_VERSION,
         "entry": price,
         "entry_trigger": price,
         "entry_order_type": "MARKET_QUOTE",
@@ -112,6 +113,125 @@ def plan_at_fill(source, price):
     }
 
 
+def plan_at_fill(source, price):
+    """Price chooses targets; yearly S1/R1 are never entry eligibility gates."""
+    if source.get("policy_version") in {LEGACY_VERSION, S1_VERSION}:
+        return s1_plan_at_fill(source, price)
+    from scanner.portfolio_policy import number
+
+    levels = {
+        name: number(source["pivot_levels"].get(name))
+        for name in ("S3", "S2", "S1", "P", "R1", "R2", "R3")
+    }
+    price = number(price)
+    if price is None or price <= 0:
+        raise ValueError("A positive actual fill is required")
+    support_name = next(
+        (
+            name
+            for name in ("S2", "S3")
+            if levels[name] is not None and 0 < levels[name] < price
+        ),
+        None,
+    )
+    if support_name is None:
+        raise ValueError("No positive yearly S2/S3 stop below the actual fill")
+    available = [
+        (name, levels[name])
+        for name in ("S3", "S2", "S1", "P", "R1", "R2", "R3")
+        if levels[name] is not None and levels[name] > price
+    ]
+    if not available:
+        raise ValueError("No yearly profit target above the actual fill")
+    if any(a[1] >= b[1] for a, b in zip(available, available[1:], strict=False)):
+        raise ValueError("Yearly profit targets must be distinct and ordered")
+    import math
+    import os
+
+    from services import execution_costs
+
+    costs = source.get("planning_costs") or execution_costs.model("swing")
+    execution_costs.validate(costs)
+    budget = number(
+        source.get(
+            "planning_budget",
+            float(os.getenv("TRENDFORGE_PAPER_CAPITAL", "100000")) * 0.5,
+        )
+    )
+    if budget is None or budget <= 0:
+        raise ValueError("A positive planning allocation is required")
+    quantity = math.floor(budget / (price + execution_costs.fee(price, 1, costs)))
+    if quantity < 1:
+        raise ValueError("The planning allocation cannot buy one whole share")
+    viable = [
+        (name, value)
+        for name, value in available
+        if execution_costs.viable_target(
+            price, value, 1, quantity, costs, delivery=True
+        )
+    ]
+    # A planned half exit must pay its own proportional fees and delivery charge.
+    while (
+        len(viable) > 1
+        and quantity >= 2
+        and not execution_costs.viable_target(
+            price, viable[0][1], 1, quantity // 2, costs, delivery=True
+        )
+    ):
+        viable.pop(0)
+    if not viable:
+        raise ValueError("No higher yearly pivot target covers modeled trading costs")
+    chosen = viable[:2] if quantity >= 2 else viable[:1]
+    partial = len(chosen) > 1
+    first_name, first = chosen[0]
+    final_name, final = chosen[-1]
+    next_name, next_target = chosen[1] if partial else (None, None)
+    anchors = [
+        (name, value)
+        for name, value in levels.items()
+        if value is not None and 0 < value <= price
+    ]
+    anchor_name, anchor = max(anchors, key=lambda item: item[1])
+    stop = levels[support_name]
+    risk = price - stop
+    return {
+        "strategy_id": STRATEGY_ID,
+        "policy_version": VERSION,
+        "entry": price,
+        "entry_trigger": price,
+        "entry_order_type": "MARKET_QUOTE",
+        "entry_pivot": anchor,
+        "entry_pivot_name": anchor_name,
+        "stoploss": stop,
+        "initial_stop": stop,
+        "initial_stoploss": stop,
+        "stop_reference_name": support_name,
+        "conditional_stop_reference": stop,
+        "stop_is_resting_order": True,
+        "partial_target": first if partial else None,
+        "second_target": next_target,
+        "target2": final,
+        "partial_target_name": first_name if partial else None,
+        "second_target_name": next_name,
+        "final_target_name": final_name,
+        "pivot_levels": levels,
+        "risk_per_share": risk,
+        "reward_risk": (final - price) / risk,
+        "risk_reward": f"1:{(final - price) / risk:.2f}",
+        "planning_costs": costs,
+        "planning_budget": budget,
+        "position_sizing": "equal_capital",
+        "capital_fraction_cap": 0.5,
+        "mode": "swing",
+        "side": "LONG",
+        "direction": 1,
+        "annual": partial,
+        "trailing": partial,
+        "partial_taken": False,
+        "last_candle_at": None,
+    }
+
+
 def closed_exit(previous, candle, plan):
     close = candle["close"]
     checks = stop_conditions(previous, candle, plan["stoploss"])
@@ -119,6 +239,19 @@ def closed_exit(previous, candle, plan):
         return "RSI_GAP_CLOSE_CONFIRMED_EXIT"
     if checks["selling_volume_and_close_below_support"]:
         return "SELLING_VOLUME_SUPPORT_EXIT"
+    if plan.get("policy_version") == VERSION and plan["partial_taken"]:
+        if candle["high"] >= plan["second_target"] and not (
+            close > plan["second_target"] and participation(candle)
+        ):
+            return plan["second_target_name"] + "_CLOSE_CONFIRMED_PROFIT"
+        if participation(candle):
+            cleared = [
+                value
+                for value in (plan["partial_target"], plan["second_target"])
+                if value < close
+            ]
+            plan["stoploss"] = max([plan["stoploss"], *cleared])
+        return None
     if plan["partial_taken"]:
         confirmed = participation(candle)
         r2 = plan["second_target"]

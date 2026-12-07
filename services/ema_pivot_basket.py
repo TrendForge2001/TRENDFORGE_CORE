@@ -117,12 +117,13 @@ def evaluate(bars):
         setup.update(
             pivot=plan["entry_pivot"],
             pivot_name=plan["entry_pivot_name"],
-            exit=plan["partial_target"],
+            exit=plan["partial_target"] or plan["target2"],
             second_exit=plan["second_target"],
             final_exit=plan["target2"],
             stop_reference=stop,
-            first_target_r=(plan["partial_target"] - close) / plan["risk_per_share"],
-            target_name=plan["partial_target_name"],
+            first_target_r=((plan["partial_target"] or plan["target2"]) - close)
+            / plan["risk_per_share"],
+            target_name=plan["partial_target_name"] or plan["final_target_name"],
             second_target_name=plan["second_target_name"],
             final_target_name=plan["final_target_name"],
             stop_reference_name=plan["stop_reference_name"],
