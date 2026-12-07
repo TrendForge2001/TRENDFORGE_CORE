@@ -59,9 +59,13 @@ HISTORICAL_CHECKS = {
 }
 
 
-def _all_ready(checks, *, research=False, starting=False):
+def _all_ready(checks, *, research=False, starting=False, arming=False):
     required = BASE_CHECKS | DEFERRED
     ignored = set()
+    if arming:
+        # Arming a qualified saved scope can wait for market hours/capacity.
+        # Fresh quotes, windows and account limits still guard every fill.
+        ignored.update({"no_entry_blockers", "entry_window_open", "fresh_market_quote"})
     if research:
         ignored.add("validated_strategy_pair_available")
         if starting:
@@ -105,6 +109,7 @@ def _request(raw, now):
             "recover_corrected_research",
             "start_research_paper",
             "validate_then_start_research_all",
+            "validate_then_start_research_saved",
         }
         or value["registry_version"] != REGISTRY_VERSION
         or value["confirm_render_executor"] is not True
@@ -230,13 +235,18 @@ async def run_paper_operator_request(
         if command["action"] in {
             "start_research_paper",
             "validate_then_start_research_all",
+            "validate_then_start_research_saved",
         }:
             from services import paper_research_policy as research
 
-            validate_all = command["action"] == "validate_then_start_research_all"
+            validate_all = command["action"] in {
+                "validate_then_start_research_all",
+                "validate_then_start_research_saved",
+            }
+            arming = command["action"] == "validate_then_start_research_saved"
             target = (
                 {**scope, "strategy_ids": auto.get("allowed_strategy_ids")}
-                if validate_all
+                if command["action"] == "validate_then_start_research_all"
                 else scope
             )
             while clock() < _timestamp(command["expires_at"]):
@@ -249,7 +259,10 @@ async def run_paper_operator_request(
                     record("superseded")
                     return
                 critical = sorted(
-                    name for name in BASE_CHECKS if checks.get(name) is not True
+                    name
+                    for name in BASE_CHECKS
+                    if checks.get(name) is not True
+                    and not (validate_all and name == "no_entry_blockers")
                 )
                 if critical:
                     record("blocked", failed_checks=critical)
@@ -290,7 +303,7 @@ async def run_paper_operator_request(
                     report = await asyncio.to_thread(readiness)
                     checks = report.get("checks") or {}
                     continue
-                if _all_ready(checks, research=True, starting=True):
+                if _all_ready(checks, research=True, starting=True, arming=arming):
                     if clock() >= _timestamp(command["expires_at"]):
                         break
                     record(
@@ -313,7 +326,9 @@ async def run_paper_operator_request(
                         and current.get("research_policy_current") is True
                         and current["control_generation"] == generation + 1
                         and _scope(current) == target
-                        and _all_ready(result.get("checks") or {}, research=True)
+                        and _all_ready(
+                            result.get("checks") or {}, research=True, arming=arming
+                        )
                     )
                     record(
                         "started_research"

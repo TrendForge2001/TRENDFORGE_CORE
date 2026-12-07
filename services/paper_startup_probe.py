@@ -309,6 +309,27 @@ def paper_session_probe(*, opener=None, now=None):
         "status": "checks_passed" if not failed_checks else "needs_attention",
         "checks": checks,
         "failed_checks": failed_checks,
+        "entry_blockers": [
+            value
+            for value in auto.get("blockers", [])
+            if value
+            in {
+                "paper_trading_disabled",
+                "paper_kill_switch_active",
+                "paper_runtime_not_ready",
+                "paper_auto_entry_disabled",
+                "paper_quote_monitor_not_running",
+                "paper_quote_monitor_error",
+                "automation_settings_unavailable",
+                "maximum_daily_entries_reached",
+                "daily_entry_count_unavailable",
+                "paper_equity_unavailable",
+                "paper_loss_policy_invalid",
+                "maximum_daily_loss_reached",
+                "maximum_open_positions_reached",
+                "verified_storage_required",
+            }
+        ],
         "admission_mode": "research" if research_mode else "validated",
         "historical_qualification_required": not research_mode,
         "research_strategy_pairs": research_count if research_mode else 0,

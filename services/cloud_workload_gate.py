@@ -104,7 +104,9 @@ def validation_admission(function):
     def guarded(app, *args, **kwargs):
         from core.deployment_role import host_role
 
-        if host_role() not in {"paper", "combined"}:
+        if host_role() not in {"paper", "combined"} and not (
+            host_role() == "research" and research_allowed()
+        ):
             raise CloudWorkloadBusy("Paper validation requires the paper host role")
         if not on_render():
             return function(app, *args, **kwargs)

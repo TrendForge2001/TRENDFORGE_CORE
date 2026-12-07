@@ -53,3 +53,15 @@ separation, local archive fallback, invalid origins, CSRF/route rejection and
 unavailable upstreams without automatic resubmission. Platform validation uses the Render plan API before approval. The CLI is not
 installed here, and the public schema URL returned HTTP 403. YAML and cross-service
 references are checked locally against the retrieved current specification.
+
+## Paper and basket follow-up
+
+Basket scans and saved basket state stay on the paper host: an opted-in completed
+basket must reach the same database and admission guards as the paper account.
+Forwarding this endpoint to research previously rejected `send_to_paper=true`.
+Historical qualification now runs on research compute using the frozen paper
+account policy. The private validation endpoint cannot submit orders. Paper
+monitors read its current result with a five-second cache; connection failures
+block qualification instead of reusing stale evidence. The original conservative
+restart rule remains: a deployment leaves new paper entries off until an explicit
+operator start, and revised strategy rules require fresh validation.

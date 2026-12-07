@@ -102,6 +102,10 @@ def _state(app: Any) -> dict[str, Any]:
 
 
 def status(app: Any) -> dict[str, Any]:
+    from services import remote_paper_validation
+
+    if remote_paper_validation.connected():
+        return remote_paper_validation.status(app)
     state = _state(app)
     thread = state.get("_thread")
     current = {key: value for key, value in state.items() if not key.startswith("_")}
@@ -445,6 +449,12 @@ def start_validation(
                 "Paper-policy validation capital must match the saved account"
             )
         request = {**request, "admission_policy": policy, "capital": policy["capital"]}
+    from services import remote_paper_validation
+
+    if remote_paper_validation.connected():
+        if expected_run_id is not None:
+            return status(app)
+        return remote_paper_validation.start(app, request)
     with _START_LOCK:
         if expected_run_id is not None:
             current = _state(app)

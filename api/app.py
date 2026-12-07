@@ -499,6 +499,10 @@ class MultiStrategyValidationRequest(BaseModel):
         return output
 
 
+class ResearchValidationRequest(MultiStrategyValidationRequest):
+    admission_policy: dict[str, Any]
+
+
 class TechnicalValidationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -1403,6 +1407,7 @@ def create_app(
             validation_getter=lambda: status(app),
             validation_starter=lambda universe="NIFTY 100": start_validation(
                 app, scanner_service=current_multi_strategy_scanner_service(),
+                admission_policy_getter=current_paper_auto_entry_service,
                 request={"universes": [universe],
                          "modes": ["intraday", "swing", "positional"], "source": "all"},
             ),
@@ -2866,6 +2871,34 @@ def create_app(
         from services.multi_strategy_validation_runtime import status
 
         return status(app)
+
+    @app.get("/internal/research-validation/status", dependencies=[Depends(require_admin_api_key)])
+    def research_validation_status():
+        from core.deployment_role import host_role
+        from services.multi_strategy_validation_runtime import status
+
+        if host_role() != "research":
+            raise HTTPException(404, "Route unavailable")
+        return status(app)
+
+    @app.post("/internal/research-validation/run", dependencies=[Depends(require_admin_api_key)])
+    def research_validation_run(request: ResearchValidationRequest):
+        from core.deployment_role import host_role
+        from services.multi_strategy_validation_runtime import start_validation
+        from services.paper_admission_policy import validate
+
+        if host_role() != "research":
+            raise HTTPException(404, "Route unavailable")
+        try:
+            validate(request.admission_policy)
+            if request.capital != request.admission_policy["capital"]:
+                raise ValueError("Validation capital must match paper policy")
+            return start_validation(
+                app, scanner_service=current_multi_strategy_scanner_service(),
+                request=request.model_dump(),
+            )
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
 
     @app.post(
         "/technical/multi-strategy/validation/run",

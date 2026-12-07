@@ -134,6 +134,53 @@ def test_disabled_by_default(monkeypatch):
     assert start_paper_operator_request() is None
 
 
+def test_saved_research_restart_refreshes_evidence_preserves_scope_and_arms_waiting(
+    setup, monkeypatch
+):
+    env = setup
+    env.command["action"] = "validate_then_start_research_saved"
+    env.bridge = SimpleNamespace(paper_auto_entry=object())
+    env.checks.update(
+        no_entry_blockers=False, entry_window_open=False, fresh_market_quote=False
+    )
+
+    def policy(auto, snapshot, **kwargs):
+        if snapshot.get("status") != "completed":
+            raise ValueError("Stale evidence")
+        assert kwargs["strategy_ids"] == env.auto["target_strategy_ids"]
+        return {
+            "strategy_pairs": [["tf_ema9_26_bullish_pivot", "swing"]],
+            "policy_id": "current",
+        }
+
+    monkeypatch.setattr("services.paper_research_policy.create", policy)
+    configure = env.configure
+
+    def start(enabled, **kwargs):
+        configure(enabled, **kwargs)
+        env.auto.update(
+            admission_mode="research",
+            research_policy_current=True,
+            research_policy={"strategy_pairs": [["tf_ema9_26_bullish_pivot", "swing"]]},
+        )
+
+    env.configure = start
+    env.run()
+    assert len(env.requests) == len(env.starts) == 1
+    assert env.starts[0][1]["symbols"] == ["RELIANCE"]
+    assert env.starts[0][1]["strategy_ids"] == ["tf_ema9_26_bullish_pivot"]
+    assert env.receipt()["phase"] == "started_research"
+
+
+def test_saved_research_restart_never_arms_with_kill_switch(setup):
+    env = setup
+    env.command["action"] = "validate_then_start_research_saved"
+    env.checks["kill_switch_off"] = False
+    env.run()
+    assert not env.starts and not env.requests
+    assert env.receipt()["phase"] == "blocked"
+
+
 def review_result():
     return {
         "status": "completed",

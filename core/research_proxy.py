@@ -53,7 +53,7 @@ def destination():
 async def forward_research(scope, path, receive, send):
     """Return false only when the existing local route should handle the read."""
     is_research_path = JOBS.fullmatch(path) or re.fullmatch(
-        r"/workbench/(?:ema-pivot-basket(?:/saved)?|streak-scan/tf_scan_[a-z0-9_]+)",
+        r"/workbench/streak-scan/tf_scan_[a-z0-9_]+",
         path,
     )
     if host_role() != "paper" or not is_research_path:

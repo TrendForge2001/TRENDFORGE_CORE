@@ -78,6 +78,18 @@ def test_auth_and_route_allowlist_precede_proxy(app, monkeypatch):
     assert app.post("/api/not-allowed", json={}).status_code == 404
 
 
+def test_basket_scan_and_saved_state_stay_with_paper_book(app, monkeypatch):
+    remote(monkeypatch, lambda req: pytest.fail("Basket must not reach research"))
+    assert app.get("/api/workbench/ema-pivot-basket").json() == {"local": True}
+    assert app.get("/api/workbench/ema-pivot-basket/saved").json() == {"local": True}
+    response = app.post(
+        "/api/workbench/ema-pivot-basket?send_to_paper=true",
+        json={},
+        headers={"x-trendforge-workbench": "1"},
+    )
+    assert response.json() == {"local": True}
+
+
 def test_remote_errors_are_not_retried_or_exposed(app, monkeypatch):
     calls = []
 
