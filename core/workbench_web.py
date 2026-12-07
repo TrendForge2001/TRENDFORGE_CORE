@@ -62,7 +62,7 @@ WRITE = frozenset(
 UPLOADS = {"/institutional/big-shark/import", "/institutional/big-shark/trades/import"}
 KITE_UNLOCK = "/workspace/kite/manual/unlock"
 STREAK_SCAN = re.compile(r"/workbench/streak-scan/tf_scan_[a-z0-9_]+")
-SCAN_RECHECK = re.compile(r"/reports/batches/[\w.:-]+/retry-errors")
+SCAN_RECHECK = re.compile(r"/reports/batches/[\w.:-]+/(?:retry-errors|cancel)")
 ADMIN_HEADER = ADMIN_API_KEY_HEADER.lower().encode("ascii")
 
 
@@ -119,6 +119,10 @@ class OwnerWorkbenchAPI:
                 {"detail": "Unlock the Kite window again"}, status_code=401
             )
         else:
+            from core.research_proxy import forward_research
+
+            if await forward_research(scope, path, receive, send):
+                return
             key = os.getenv(ADMIN_API_KEY_ENV, "").strip()
             if len(key) >= MIN_ADMIN_API_KEY_LENGTH:
                 headers = [

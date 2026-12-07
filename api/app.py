@@ -1086,6 +1086,12 @@ def create_app(
 
         validate_host_role()
         _app.state.database = initializer()
+        from core.deployment_role import host_role
+
+        if host_role() == "research":
+            from services.research_storage_boot import verify_research_storage_boot
+
+            await asyncio.to_thread(verify_research_storage_boot)
         if os.getenv("RENDER", "false").lower() == "true":
             from services.manual_kite_orders import database_path, reconcile_pending
 

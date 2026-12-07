@@ -1,40 +1,123 @@
 services:
-  - type: web
-    name: trendforge-core
-    runtime: python
-    plan: starter
-    region: oregon
-    numInstances: 1
-    autoDeployTrigger: "off"
-    disk:
-      name: disk
-      mountPath: /var/data
-      sizeGB: 2
-    buildCommand: python -m pip install -r requirements-production.lock
-    startCommand: uvicorn start:app --host 0.0.0.0 --port $PORT
-    healthCheckPath: /livez
-    envVars:
-      - key: TRENDFORGE_RESEARCH_EXECUTION
-        value: "disabled"
-      - key: TRENDFORGE_OPERATIONS_WORKER_ENABLED
-        value: "true"
-      - key: TRENDFORGE_ROLE
-        value: "paper"
-      - key: TRENDFORGE_MANUAL_KITE_ORDERS
-        value: "false"
-      - key: TRENDFORGE_LIVE_TRADING_ENABLED
-        value: "false"
-      - key: TRENDFORGE_EXCEL_PASSWORD
-        sync: false
-      - key: TRENDFORGE_KITE_WINDOW_PASSWORD
-        sync: false
-      - key: TRENDFORGE_PAPER_ALLOW_EPHEMERAL_SIMULATION
-        value: "false"
-      - key: FINEDGE_ENABLED
-        value: "true"
-      - key: FINEDGE_API_KEY
-        sync: false
-      - key: FINEDGE_RATE_LIMIT_PER_MINUTE
-        value: "280"
-      - key: FINEDGE_CACHE_TTL_SECONDS
-        value: "21600"
+- type: web
+  name: trendforge-core
+  runtime: python
+  plan: starter
+  region: oregon
+  numInstances: 1
+  autoDeployTrigger: 'off'
+  disk:
+    name: disk
+    mountPath: /var/data
+    sizeGB: 2
+  buildCommand: python -m pip install -r requirements-production.lock
+  startCommand: uvicorn start:app --host 0.0.0.0 --port $PORT
+  healthCheckPath: /livez
+  envVars:
+  - key: TRENDFORGE_RESEARCH_EXECUTION
+    value: disabled
+  - key: TRENDFORGE_OPERATIONS_WORKER_ENABLED
+    value: 'true'
+  - key: TRENDFORGE_ROLE
+    value: paper
+  - key: TRENDFORGE_MANUAL_KITE_ORDERS
+    value: 'false'
+  - key: TRENDFORGE_LIVE_TRADING_ENABLED
+    value: 'false'
+  - key: TRENDFORGE_EXCEL_PASSWORD
+    sync: false
+  - key: TRENDFORGE_KITE_WINDOW_PASSWORD
+    sync: false
+  - key: TRENDFORGE_PAPER_ALLOW_EPHEMERAL_SIMULATION
+    value: 'false'
+  - key: FINEDGE_ENABLED
+    value: 'true'
+  - key: FINEDGE_API_KEY
+    sync: false
+  - key: FINEDGE_RATE_LIMIT_PER_MINUTE
+    value: '280'
+  - key: FINEDGE_CACHE_TTL_SECONDS
+    value: '21600'
+  - key: TRENDFORGE_RESEARCH_API_HOSTPORT
+    fromService:
+      type: pserv
+      name: trendforge-research
+      property: hostport
+  - key: TRENDFORGE_RESEARCH_API_KEY
+    generateValue: true
+  - key: TRENDFORGE_RESEARCH_PROBE_ID
+    value: routing-fix-20261207
+- type: pserv
+  name: trendforge-research
+  runtime: python
+  plan: 1c-2g
+  region: oregon
+  numInstances: 1
+  autoDeployTrigger: 'off'
+  buildCommand: python -m pip install -r requirements-production.lock
+  startCommand: uvicorn start:app --host 0.0.0.0 --port $PORT
+  disk:
+    name: research-data
+    mountPath: /var/data
+    sizeGB: 2
+  envVars:
+  - key: PORT
+    value: '10000'
+  - key: TRENDFORGE_ROLE
+    value: research
+  - key: TRENDFORGE_RESEARCH_EXECUTION
+    value: enabled
+  - key: TRENDFORGE_CLOUD_PAPER_EXECUTION
+    value: 'false'
+  - key: TRENDFORGE_CLOUD_READ_ONLY
+    value: 'true'
+  - key: TRENDFORGE_PRODUCTION_RUNTIME
+    value: 'true'
+  - key: TRENDFORGE_API_AUTH_REQUIRED
+    value: 'true'
+  - key: TRENDFORGE_UNIFIED_UI_ENABLED
+    value: 'false'
+  - key: TRENDFORGE_MANUAL_KITE_ORDERS
+    value: 'false'
+  - key: TRENDFORGE_LIVE_TRADING_ENABLED
+    value: 'false'
+  - key: TRENDFORGE_PAPER_TRADING_ENABLED
+    value: 'false'
+  - key: TRENDFORGE_PAPER_AUTO_ENTRY_ENABLED
+    value: 'false'
+  - key: TRENDFORGE_PAPER_MONITOR_ENABLED
+    value: 'false'
+  - key: TRENDFORGE_STRATEGY_PAPER_MONITOR_ENABLED
+    value: 'false'
+  - key: TRENDFORGE_OPERATIONS_WORKER_ENABLED
+    value: 'false'
+  - key: TRENDFORGE_TECHNICAL_AUTO_SCAN_ENABLED
+    value: 'false'
+  - key: WEB_CONCURRENCY
+    value: '1'
+  - key: TRENDFORGE_DATA_DIR
+    value: /var/data/trendforge_research
+  - key: DATABASE_PATH
+    value: /var/data/trendforge_research/database/trendforge.db
+  - key: TRENDFORGE_PERSISTENT_MOUNT
+    value: /var/data
+  - key: TRENDFORGE_ADMIN_API_KEY
+    fromService:
+      type: web
+      name: trendforge-core
+      envVarKey: TRENDFORGE_RESEARCH_API_KEY
+  - key: KITE_API_KEY
+    fromService:
+      type: web
+      name: trendforge-core
+      envVarKey: KITE_API_KEY
+  - key: KITE_ACCESS_TOKEN
+    fromService:
+      type: web
+      name: trendforge-core
+      envVarKey: KITE_ACCESS_TOKEN
+  - key: TRENDFORGE_EXCEL_PASSWORD
+    fromService:
+      type: web
+      name: trendforge-core
+      envVarKey: TRENDFORGE_EXCEL_PASSWORD

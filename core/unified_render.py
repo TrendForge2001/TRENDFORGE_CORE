@@ -96,7 +96,18 @@ def build_unified_app(core_app: Any, *, serve_workbench: bool = False) -> Starle
                     logging.getLogger("uvicorn.error").exception(
                         "Could not record paper restart notification"
                     )
-            yield
+            from services.research_connection_probe import start
+
+            research_probe = start()
+            try:
+                yield
+            finally:
+                if research_probe is not None:
+                    research_probe.cancel()
+                    from contextlib import suppress
+
+                    with suppress(asyncio.CancelledError):
+                        await research_probe
 
     async def render_liveness(_request):
         # Render's five-second health probe must never depend on provider,
