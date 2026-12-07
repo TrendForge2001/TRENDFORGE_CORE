@@ -165,9 +165,25 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
     reward_risk = (
         sign * (target - entry) / risk if target is not None and risk > 0 else None
     )
+    from services.basket_paper_plan import (
+        STRATEGY_ID as BASKET_ID,
+    )
+    from services.basket_paper_plan import (
+        VERSION as BASKET_VERSION,
+    )
+
+    equal_basket = (
+        plan.get("strategy_id") == BASKET_ID
+        and plan.get("policy_version") == BASKET_VERSION
+        and plan.get("position_sizing") == "equal_capital"
+    )
     if risk <= 0:
         reasons.append("stoploss_invalid")
-    elif reward_risk is not None and reward_risk + 1e-6 < policy["minimum_rr"]:
+    elif (
+        not equal_basket
+        and reward_risk is not None
+        and reward_risk + 1e-6 < policy["minimum_rr"]
+    ):
         reasons.append("reward_risk_below_minimum")
     if state.get("symbol_open"):
         reasons.append("position_already_open")
@@ -218,6 +234,8 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
         policy["capital"] * policy["max_capital_per_trade_percent"] / 100,
         allocation if allocation is not None else available,
     )
+    if equal_basket:
+        budget = min(budget, policy["capital"] * 0.5)
     reference_fill = execution_costs.fill(stop, sign, costs)
     reference_cost = sign * (entry - reference_fill) + execution_costs.fee(
         entry + reference_fill, 1, costs
@@ -243,6 +261,10 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
         if entry > 0 and reference_cost > 0
         else 0
     )
+    if equal_basket and entry > 0 and reference_cost > 0:
+        quantity = max(
+            0, math.floor(budget / (entry + execution_costs.fee(entry, 1, costs)))
+        )
     if quantity < (2 if plan.get("annual") or plan.get("partial_exits") else 1):
         reasons.append(
             "two_shares_required_for_partial_exit"

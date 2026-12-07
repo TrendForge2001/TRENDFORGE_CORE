@@ -13,7 +13,7 @@ def is_approved(plan):
     return isinstance(plan, dict) and (
         plan.get("policy_version") in rules.SUPPORTED_VERSIONS
         or (
-            plan.get("policy_version") == basket.VERSION
+            plan.get("policy_version") in basket.SUPPORTED_VERSIONS
             and plan.get("strategy_id") == basket.STRATEGY_ID
         )
     )
@@ -59,6 +59,12 @@ def validate(key, plan, *, entry, stop, target, mode, restoring=False):
     if mode != expected["mode"] or (not is_basket and rules.exit_only(key, mode)):
         raise ValueError("Approved paper direction or mode mismatch")
     for field in (
+        "position_sizing",
+        "entry_pivot_name",
+        "stop_reference_name",
+        "partial_target_name",
+        "second_target_name",
+        "final_target_name",
         "side",
         "direction",
         "annual",

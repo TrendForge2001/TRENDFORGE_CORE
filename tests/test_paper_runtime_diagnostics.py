@@ -38,7 +38,7 @@ def runtime(tmp_path):
             "account_policy": {
                 "policy_version": "pc-paper-v1",
                 "max_daily_entries": 6,
-                "max_open_positions": 3,
+                "max_open_positions": 2,
                 "cash_reserve": 0,
                 "daily_loss_basis": "realized_plus_unrealized",
             },

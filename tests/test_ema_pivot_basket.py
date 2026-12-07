@@ -31,33 +31,33 @@ def test_filters_then_pivot_and_reward_room(monkeypatch):
     result = ema_pivot_basket.evaluate(bars)
     assert result["status"] == "candidate"
     assert result["entry"] == 100.5 and result["exit"] == 103.0
-    assert result["stop_reference"] == 99.9
+    assert result["stop_reference"] == 98.0
 
     pivot["R1"] = 101.0
     bars.loc[bars.index[-1], ["open", "low"]] = [100.45, 100.4]
     low_reward = ema_pivot_basket.evaluate(bars)
-    assert low_reward["status"] == "wait"
-    assert "less than 2R" in low_reward["reason"]
-    assert "No completed daily reclaim" in low_reward["reason"]
+    assert low_reward["status"] == "candidate"
+    assert low_reward["first_target_r"] < 2
     assert low_reward["pivot_name"] == "P"
+
+    # S1 entries need neither a daily touch nor 2R to their first target P.
+    pivot.update(P=100.8, R1=103.0, S1=99.9, S2=98.0, S3=97.0)
+    s1_entry = ema_pivot_basket.evaluate(bars)
+    assert s1_entry["status"] == "candidate"
+    assert s1_entry["pivot_name"] == "S1"
+    assert s1_entry["exit"] == 100.8
+    assert s1_entry["final_exit"] == 103.0
+    assert s1_entry["stop_reference"] == 98.0
 
     pivot["R1"] = 100.25
     above_r1 = ema_pivot_basket.evaluate(bars)
     assert above_r1["status"] == "wait"
-    assert "at or above yearly R1" in above_r1["reason"]
-    assert above_r1["entry"] == 100.5
-    assert above_r1["exit"] == 100.25
-    assert above_r1["second_exit"] == 105.0
-    assert above_r1["stop_reference"] == 100.25
-    assert "first_target_r" not in above_r1
+    assert "below R1" in above_r1["reason"] or "S1 <" in above_r1["reason"]
 
-    pivot.update(P=100.6, R1=101.0, S1=100.3, S2=0, S3=-2)
+    pivot.update(P=100.8, R1=103.0, S2=0, S3=-2)
     missing_stop = ema_pivot_basket.evaluate(bars)
     assert missing_stop["status"] == "wait"
-    assert "Fewer than two yearly pivot levels" in missing_stop["reason"]
-    assert missing_stop["pivot"] == 100.3
-    assert missing_stop["stop_reference"] is None
-    assert missing_stop["exit"] == 101.0
+    assert "S2 or S3" in missing_stop["reason"]
 
 
 def test_pacing_applies_only_to_basket_calls_and_across_batches(monkeypatch):

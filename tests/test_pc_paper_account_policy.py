@@ -53,7 +53,7 @@ def test_pc_policy_uses_reviewed_defaults_and_rejects_execution_overrides(tmp_pa
     env = policy_environment()
     assert env["TRENDFORGE_PAPER_MAX_DAILY_ENTRIES"] == "6"
     assert env["TRENDFORGE_PAPER_CASH_RESERVE_PERCENT"] == "0.0"
-    assert env["TRENDFORGE_PAPER_MAX_OPEN_POSITIONS"] == "3"
+    assert env["TRENDFORGE_PAPER_MAX_OPEN_POSITIONS"] == "2"
     policy["TRENDFORGE_LIVE_TRADING_ENABLED"] = True
     path = tmp_path / "policy.json"
     path.write_text(json.dumps(policy))
@@ -150,11 +150,11 @@ def test_position_cap_and_manual_risk_cannot_be_bypassed(book):
         book.paper.open(order("WRONG_STOP", stop=110), now=NOW)
     with pytest.raises(ValueError, match="reward/risk"):
         book.paper.open(order("LOW_REWARD", target=105), now=NOW)
-    for name in ("A", "B", "C"):
+    for name in ("A", "B"):
         book.paper.open(order(name), now=NOW)
     with pytest.raises(ValueError, match="account entry limit"):
-        book.paper.open(order("FOURTH"), now=NOW)
-    assert book.repository.count() == 3
+        book.paper.open(order("THIRD"), now=NOW)
+    assert book.repository.count() == 2
 
 
 def test_corrupt_entry_time_and_marks_fail_closed(book):

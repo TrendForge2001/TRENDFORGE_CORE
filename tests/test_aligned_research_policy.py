@@ -365,7 +365,7 @@ def make_store(book, symbols=("D", "C", "B", "A")):
     return journal, store, native
 
 
-def test_shared_book_is_one_cash_pool_with_three_positions_and_reconciles(book):
+def test_shared_book_is_one_cash_pool_with_two_positions_and_reconciles(book):
     journal, store, native = make_store(book)
     try:
         result = run_shared_book(
@@ -375,7 +375,7 @@ def test_shared_book_is_one_cash_pool_with_three_positions_and_reconciles(book):
             as_of=native.index[-1] + pd.Timedelta(minutes=15),
         )
         assert result["initial_capital"] == 100000
-        assert result["max_observed_positions"] == 3
+        assert result["max_observed_positions"] == 2
         assert result["minimum_cash"] >= 0
         assert result["net_pnl"] == pytest.approx(
             sum(t["net_pnl"] for t in result["trades"])

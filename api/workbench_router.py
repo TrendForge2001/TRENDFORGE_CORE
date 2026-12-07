@@ -162,6 +162,7 @@ def workbench_router(technical_getter, *, quote_getter=None):
 
     @router.get("/ema-pivot-basket")
     def basket_scope():
+        from services.basket_paper_plan import VERSION as basket_version
         from services.ema_pivot_basket import BATCH_SIZE, UNIVERSE, snapshot
         from services.streak_scans import IST, _expected_bar
 
@@ -178,6 +179,7 @@ def workbench_router(technical_getter, *, quote_getter=None):
             "count": len(names),
             "revision": revision,
             "stale_membership": stale,
+            "basket_policy_version": basket_version,
             "page_size": BATCH_SIZE,
             "candle_at": _expected_bar(datetime.now(IST), "1d").date().isoformat(),
         }
@@ -238,6 +240,13 @@ def workbench_router(technical_getter, *, quote_getter=None):
                 ),
                 None,
             )
+            from services.basket_paper_plan import VERSION as basket_version
+
+            if (
+                stored
+                and stored["scope"].get("basket_policy_version") != basket_version
+            ):
+                raise HTTPException(409, "Basket rules changed. Start a fresh scan.")
             if stored and len(stored["rows"]) > offset:
                 return {"rows": stored["rows"][offset : offset + BATCH_SIZE]}
             if offset and run_id and (not stored or len(stored["rows"]) != offset):
@@ -265,6 +274,7 @@ def workbench_router(technical_getter, *, quote_getter=None):
                         "page_size": BATCH_SIZE,
                         "candle_at": candle_at.isoformat(),
                         "paper_requested_at": paper_requested_at,
+                        "basket_policy_version": basket_version,
                     },
                     offset,
                     rows,

@@ -5,8 +5,9 @@ import { money } from "@/lib/model";
 import { Facts } from "./ui/data-table";
 import { useWorkspace } from "./workspace-state";
 
-type Scope = { count: number; page_size: number; revision: string; candle_at: string; stale_membership: boolean };
+type Scope = { basket_policy_version?: string; count: number; page_size: number; revision: string; candle_at: string; stale_membership: boolean };
 type Candidate = {
+  target_name?: string; second_target_name?: string; final_target_name?: string; stop_reference_name?: string;
   symbol: string; name?: string; status: string; entry?: number; exit?: number; stop_reference?: number;
   second_exit?: number; final_exit?: number; ltp?: number | null; ltp_at?: string | null;
   reason?: string; first_target_r?: number; pivot?: number; pivot_name?: string | null; signal_close?: number;
@@ -92,7 +93,7 @@ export default function StrategyBasket() {
     <header className="page-heading"><div><h1>Strategy Basket</h1><p>Nifty Total Market · Daily EMA 20/50 and yearly Fibonacci pivots</p></div></header>
     <section className="panel streak-catalog">
       <p>Close must be within 1% above both EMAs. Wilder RSI-14 must exceed 50, and volume must exceed SMA-20.</p>
-      <p>Entry requires a daily pivot reclaim and at least 2R to R1. Take 50% at yearly R1 and manage the balance toward R2–R3. The conditional exit uses RSI below 30 with a gap down, or above-average selling volume with a close below the second support.</p>
+      <p>Enter from yearly S1 or P when EMA, RSI and volume qualify; no same-day pivot touch or minimum 2R is required. S1 entries take 50% profit at P and the balance at R1. P entries take 50% at R1 and manage the balance toward R2–R3. Use S2 as the stop, with S3 as fallback. The shared paper account allows two positions, each using up to 50% capital including entry fees.</p>
       <p className="muted">Kite requests start at least 3.25 seconds apart for this scan. Batches are saved on the server. Keep this page open to continue scanning and resume from the last saved batch after reopening.</p>
       <p>Scan and send to paper queues qualifying setups from the completed scan. Paper automation must be on before the executor can enter them.</p>
       <div className="paper-tabs">
@@ -109,6 +110,7 @@ export default function StrategyBasket() {
         ["Constituents", scope.stale_membership ? "Cached membership" : "NSE membership"],
       ]} /></div>}
       {error && <p role="alert" className="negative">{error}</p>}
+      {scope && scope.basket_policy_version !== "ema-yearly-pivot-basket-paper-v2-s1" && <p className="warning">Saved results use earlier pivot rules. Start a fresh scan to apply S1/P entries and the new allocation.</p>}
       {scope && !running && rows.length < scope.count && <p className="warning">Partial results. {scope.count - rows.length} stocks remain unevaluated.</p>}
       {previous && previous.id !== runId && <button className="button" onClick={() => setShowPrevious(!showPrevious)}>
         {showPrevious ? "Show current scan" : "Show last completed basket"}
@@ -122,14 +124,14 @@ export default function StrategyBasket() {
             <tr><th scope="row">EMA proximity</th><td>Within 1% above EMA-20 and EMA-50</td><td>{stages.ema}</td></tr>
             <tr><th scope="row">RSI</th><td>Wilder RSI-14 above 50</td><td>{priorMomentumEvidenceMissing ? "Available on a fresh scan" : stages.rsi}</td></tr>
             <tr><th scope="row">Volume</th><td>Volume above SMA-20 after the RSI filter</td><td>{stages.volume}</td></tr>
-            <tr><th scope="row">Pivot plan</th><td>Daily reclaim and at least 2R to yearly R1</td><td>{stages.pivot}</td></tr>
+            <tr><th scope="row">Pivot plan</th><td>S1 → P/R1 or P → R1–R3; S2/S3 stop</td><td>{stages.pivot}</td></tr>
           </tbody>
         </table>
       </section>}
       {selected.some(row => row.reason === "Yearly R1–R3 or second support unavailable at this price") &&
         <p className="muted">Saved results use the earlier pivot summary. A fresh scan will show the available levels and specific blockers.</p>}
       {!!selected.length && <div className="table-scroll paper-ledger-scroll" tabIndex={0} role="region" aria-label="Scrollable strategy basket results"><table className="paper-ledger">
-        <thead><tr>{["Stock", "LTP", "RSI-14", "Volume / MA-20", "Entry pivot", "Signal close", "Yearly R1", "Yearly R2 / R3", "Stop reference", "R to R1 (min 2)", "Status"].map(label => <th key={label}>{label}</th>)}</tr></thead>
+        <thead><tr>{["Stock", "LTP", "RSI-14", "Volume / MA-20", "Entry pivot", "Signal close", "First target", "Next / Final target", "Stoploss", "R to first target", "Status"].map(label => <th key={label}>{label}</th>)}</tr></thead>
         <tbody>{selected.map(row => <tr key={row.symbol}>
           <th scope="row">{row.symbol}{row.name && row.name !== row.symbol && <small>{row.name}</small>}</th><td title={row.ltp_at ?? undefined}>{price(row.ltp)}</td>
           <td>{row.rsi?.toFixed(2) ?? "—"}</td>
@@ -137,9 +139,9 @@ export default function StrategyBasket() {
             {row.volume != null && row.volume_ma20 != null && <small>{Math.round(row.volume).toLocaleString("en-IN")} / {Math.round(row.volume_ma20).toLocaleString("en-IN")}</small>}
           </td>
           <td>{row.pivot_name ? `${row.pivot_name} · ${price(row.pivot)}` : price(row.pivot)}</td>
-          <td>{price(row.signal_close ?? row.entry)}</td><td>{price(row.exit)}</td><td>{price(row.second_exit)} / {price(row.final_exit)}</td>
-          <td>{price(row.stop_reference)}</td>
-          <td className={row.first_target_r != null && row.first_target_r < 2 ? "warning" : undefined}>{row.first_target_r == null ? "—" : row.first_target_r.toFixed(2)}</td>
+          <td>{price(row.signal_close ?? row.entry)}</td><td>{row.target_name && `${row.target_name} · `}{price(row.exit)}</td><td>{row.second_target_name && `${row.second_target_name} · `}{price(row.second_exit)} / {row.final_target_name && `${row.final_target_name} · `}{price(row.final_exit)}</td>
+          <td>{row.stop_reference_name && `${row.stop_reference_name} · `}{price(row.stop_reference)}</td>
+          <td>{row.first_target_r == null ? "—" : row.first_target_r.toFixed(2)}</td>
           <td className="basket-status">{row.status === "candidate" ? "Ready for review" : `Wait · ${row.reason ?? "Pivot setup incomplete"}`}</td>
         </tr>)}</tbody>
       </table></div>}

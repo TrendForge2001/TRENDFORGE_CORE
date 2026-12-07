@@ -52,7 +52,9 @@ def deliver(repository, auto_entry, quotes, *, now, stopped_at, guard):
         return
     session = _expected_bar(now, "1d").date().isoformat()
     blocked = (
-        "signal_expired"
+        "basket_rules_changed_rescan_required"
+        if scope.get("basket_policy_version") != basket_paper_plan.VERSION
+        else "signal_expired"
         if session != scope["candle_at"]
         else "incomplete_scan_coverage"
         if run["evaluated"] / scope["count"] < MINIMUM_COVERAGE
@@ -88,7 +90,7 @@ def deliver(repository, auto_entry, quotes, *, now, stopped_at, guard):
             skipped.append(
                 {
                     "symbol": row["symbol"],
-                    "reasons": ["quote_invalidates_pivot_or_2r_to_r1"],
+                    "reasons": ["quote_invalidates_s1_pivot_plan"],
                 }
             )
             continue

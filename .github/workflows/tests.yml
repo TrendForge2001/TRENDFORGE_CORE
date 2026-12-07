@@ -78,6 +78,7 @@ jobs:
           quality_paths=(
             core/research_proxy.py tests/test_research_proxy.py services/research_connection_probe.py
             services/remote_paper_validation.py tests/test_remote_paper_validation.py
+            tests/test_basket_s1_policy.py
             scanner/gemini_policy.py tests/test_gemini_strategy_revision.py
             core/admin_contract.py core/disclosed_trades.py core/local_runtime.py
             core/market_timestamp.py core/snapshot_json.py execution/costs.py execution/evidence.py

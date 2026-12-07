@@ -4,10 +4,12 @@ from scanner.vwma_yearly import entry_plan, participation, stop_conditions
 
 STRATEGY_ID = "tf_ema20_50_yearly_pivot_basket"
 NAME = "EMA 20/50 · Yearly Fibonacci Basket"
-VERSION = "ema-yearly-pivot-basket-paper-v1"
+LEGACY_VERSION = "ema-yearly-pivot-basket-paper-v1"
+VERSION = "ema-yearly-pivot-basket-paper-v2-s1"
+SUPPORTED_VERSIONS = {LEGACY_VERSION, VERSION}
 
 
-def plan_at_fill(source, price):
+def legacy_plan_at_fill(source, price):
     levels = source["pivot_levels"]
     row = {f"FIB_YEAR_{name}": value for name, value in levels.items()}
     plan = entry_plan(row, entry=price)
@@ -23,7 +25,7 @@ def plan_at_fill(source, price):
         "strategy_id": STRATEGY_ID,
         "entry_order_type": "MARKET_QUOTE",
         "entry_pivot": source["entry_pivot"],
-        "policy_version": VERSION,
+        "policy_version": LEGACY_VERSION,
         "mode": "swing",
         "side": "LONG",
         "direction": 1,
@@ -31,6 +33,80 @@ def plan_at_fill(source, price):
         "trailing": True,
         "initial_stop": plan["stoploss"],
         "initial_stoploss": plan["stoploss"],
+        "partial_taken": False,
+        "last_candle_at": None,
+    }
+
+
+def plan_at_fill(source, price):
+    if source.get("policy_version") == LEGACY_VERSION:
+        return legacy_plan_at_fill(source, price)
+    from scanner.portfolio_policy import number
+
+    levels = {
+        name: number(source["pivot_levels"].get(name))
+        for name in ("S3", "S2", "S1", "P", "R1", "R2", "R3")
+    }
+    price = number(price)
+    s1, pivot, r1 = (levels[name] for name in ("S1", "P", "R1"))
+    if (
+        price is None
+        or None in (s1, pivot, r1)
+        or not 0 < s1 < pivot < r1
+        or not s1 <= price < r1
+    ):
+        raise ValueError("Fill must be at or above yearly S1 and below R1")
+    support_name = next(
+        (
+            name
+            for name in ("S2", "S3")
+            if levels[name] is not None and 0 < levels[name] < s1
+        ),
+        None,
+    )
+    if support_name is None:
+        raise ValueError("A valid yearly S2 or S3 stop is required")
+    anchor_name = "S1" if price < pivot else "P"
+    names = ("P", "R1", "R1") if anchor_name == "S1" else ("R1", "R2", "R3")
+    targets = [levels[name] for name in names]
+    if (
+        any(value is None for value in targets)
+        or not price < targets[0] <= targets[1] <= targets[2]
+    ):
+        raise ValueError("Ordered yearly targets above the actual fill are required")
+    stop = levels[support_name]
+    risk = price - stop
+    return {
+        "strategy_id": STRATEGY_ID,
+        "policy_version": VERSION,
+        "entry": price,
+        "entry_trigger": price,
+        "entry_order_type": "MARKET_QUOTE",
+        "entry_pivot": levels[anchor_name],
+        "entry_pivot_name": anchor_name,
+        "stoploss": stop,
+        "initial_stop": stop,
+        "initial_stoploss": stop,
+        "stop_reference_name": support_name,
+        "conditional_stop_reference": stop,
+        "stop_is_resting_order": True,
+        "partial_target": targets[0],
+        "second_target": targets[1],
+        "target2": targets[2],
+        "partial_target_name": names[0],
+        "second_target_name": names[1],
+        "final_target_name": names[2],
+        "pivot_levels": levels,
+        "risk_per_share": risk,
+        "reward_risk": (targets[2] - price) / risk,
+        "risk_reward": f"1:{(targets[2] - price) / risk:.2f}",
+        "position_sizing": "equal_capital",
+        "capital_fraction_cap": 0.5,
+        "mode": "swing",
+        "side": "LONG",
+        "direction": 1,
+        "annual": True,
+        "trailing": True,
         "partial_taken": False,
         "last_candle_at": None,
     }
@@ -47,11 +123,19 @@ def closed_exit(previous, candle, plan):
         confirmed = participation(candle)
         r2 = plan["second_target"]
         if candle["high"] >= r2 and not (close > r2 and confirmed):
-            return "R2_CLOSE_CONFIRMED_PROFIT"
+            return (
+                "R1_CLOSE_CONFIRMED_PROFIT"
+                if plan.get("entry_pivot_name") == "S1"
+                else "R2_CLOSE_CONFIRMED_PROFIT"
+            )
         if confirmed:
             cleared = [
                 plan["pivot_levels"][name]
-                for name in ("R1", "R2")
+                for name in (
+                    ("P", "R1")
+                    if plan.get("entry_pivot_name") == "S1"
+                    else ("R1", "R2")
+                )
                 if close > plan["pivot_levels"][name]
             ]
             plan["stoploss"] = max([plan["stoploss"], *cleared])

@@ -23,6 +23,7 @@ LEVELS = {"P": 99, "S1": 95, "S2": 91, "S3": 87, "R1": 113, "R2": 122, "R3": 136
 def queue(book, *, paper=True, candle_at=None):
     scope = {
         "count": 2,
+        "basket_policy_version": basket_paper_plan.VERSION,
         "candle_at": candle_at or _expected_bar(NOW, "1d").date().isoformat(),
         "paper_requested_at": (NOW - timedelta(minutes=10)).isoformat()
         if paper
@@ -87,7 +88,7 @@ def test_handoff_opens_qualifying_paper_position_once_and_restores_exits(
     candle = pd.Series(
         {
             "open": 95,
-            "close": 94,
+            "close": 90,
             "high": 99,
             "volume": 300,
             "VOL_SMA_20": 100,
@@ -170,7 +171,7 @@ def test_paper_handoff_rejects_non_executable_scans(book, monkeypatch, state):
     def get_quotes(symbols, *, now):
         assert state in {"invalid_price", "unavailable_quote"}
         return (
-            {symbols[0]: {"last_price": 112, "timestamp": now.isoformat()}}
+            {symbols[0]: {"last_price": 113, "timestamp": now.isoformat()}}
             if state == "invalid_price"
             else {},
             {},

@@ -149,7 +149,7 @@ def test_direct_technical_scan_scores_501_stocks_in_bounded_batches(monkeypatch)
     assert result["safety"]["paper_execution_requested"] is False
 
 
-def test_500_stock_scan_can_fill_signals_beyond_first_100_with_three_shared_slots(
+def test_500_stock_scan_can_fill_signals_beyond_first_100_with_two_shared_slots(
     tmp_path, monkeypatch
 ):
     env = environment(tmp_path, monkeypatch)
@@ -219,11 +219,11 @@ def test_500_stock_scan_can_fill_signals_beyond_first_100_with_three_shared_slot
     result = env.executor.process(
         now=NOW, validation=env.validation, admission_guard=lambda c: True
     )
-    assert result["opened_count"] == 3
-    assert set(env.runtime.portfolio.positions) == tradable
+    assert result["opened_count"] == 2
+    assert set(env.runtime.portfolio.positions) < tradable
     positions = env.runtime.snapshot()["positions"]
     assert sum(row["quantity"] * row["average_price"] for row in positions) <= 80000
-    assert env.runtime.trades.count() == 3
+    assert env.runtime.trades.count() == 2
     assert (
         env.executor.process(
             now=NOW, validation=env.validation, admission_guard=lambda c: True

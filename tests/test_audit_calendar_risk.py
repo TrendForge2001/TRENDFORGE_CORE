@@ -231,7 +231,7 @@ def test_every_launch_uses_policy_file_risk_defaults(monkeypatch, tmp_path):
         auto.max_open_positions,
         auto.max_daily_entries,
         auto.max_daily_loss_percent,
-    ) == (3, 6, 3)
+    ) == (2, 6, 3)
     assert auto.daily_loss_basis == "realized_plus_unrealized"
     assert auto.cash_reserve == 0
     runtime.portfolio.positions["ABC"] = SimpleNamespace(pnl=-3100)

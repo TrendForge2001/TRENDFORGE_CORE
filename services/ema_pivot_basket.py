@@ -9,7 +9,8 @@ from indicators.ema_pivot import wilder_rsi14
 from indicators.yearly_fibonacci import annual_levels
 from providers.nse_broad_market_constituents import INDEX_CONFIGS
 from scanner.portfolio_policy import number
-from scanner.vwma_yearly import entry_plan, second_support, stop_conditions
+from scanner.vwma_yearly import stop_conditions
+from services import basket_paper_plan
 from services.streak_scans import FIELDS, IST, _bars, _expected_bar
 
 UNIVERSE = "NIFTY TOTAL MARKET"
@@ -85,7 +86,14 @@ def evaluate(bars):
         key=lambda item: item[1],
         default=(None, None),
     )
-    stop = second_support(row, close)
+    stop = next(
+        (
+            levels.get(name)
+            for name in ("S2", "S3")
+            if levels.get(name) is not None and 0 < levels[name] < close
+        ),
+        None,
+    )
     r1, r2, r3 = (levels.get(name) for name in ("R1", "R2", "R3"))
     setup = {
         **item,
@@ -97,34 +105,28 @@ def evaluate(bars):
         "final_exit": r3,
         "stop_reference": stop,
     }
+    # The basket has its own S1/P entry map, separate from VWMA retest rules.
     blocked = []
-    if None in (r1, r2, r3):
-        blocked.append("Yearly R1–R3 levels are incomplete")
-    elif not r1 < r2 < r3:
-        blocked.append("Yearly resistance levels are not distinct and ordered")
-    elif close >= r1:
-        blocked.append("Signal close is at or above yearly R1")
-    if stop is None:
-        blocked.append("Fewer than two yearly pivot levels are below the signal close")
-
-    plan = entry_plan(row)
+    try:
+        plan = basket_paper_plan.plan_at_fill({"pivot_levels": levels}, close)
+    except ValueError as exc:
+        plan = None
+        blocked.append(str(exc))
     if plan:
-        first_target_r = (plan["partial_target"] - close) / plan["risk_per_share"]
+        stop = plan["stoploss"]
         setup.update(
+            pivot=plan["entry_pivot"],
+            pivot_name=plan["entry_pivot_name"],
             exit=plan["partial_target"],
             second_exit=plan["second_target"],
             final_exit=plan["target2"],
-            first_target_r=first_target_r,
+            stop_reference=stop,
+            first_target_r=(plan["partial_target"] - close) / plan["risk_per_share"],
+            target_name=plan["partial_target_name"],
+            second_target_name=plan["second_target_name"],
+            final_target_name=plan["final_target_name"],
+            stop_reference_name=plan["stop_reference_name"],
         )
-        if first_target_r < 2:
-            blocked.append("Yearly R1 offers less than 2R")
-    elif not blocked:
-        blocked.append(
-            "Yearly targets do not stay distinct at the target price increment"
-        )
-
-    if anchor is not None and row["low"] > anchor:
-        blocked.append("No completed daily reclaim of the entry pivot")
     if any(stop_conditions(bars.iloc[-2], row, stop).values()):
         blocked.append("A conditional breakdown is present")
     if blocked:

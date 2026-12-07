@@ -382,7 +382,7 @@ def test_overlapping_trigger_polls_do_not_duplicate_entries(tmp_path, monkeypatc
     assert env.runtime.trades.count() == 1
 
 
-def test_three_shared_slots_and_overlapping_signals_cannot_duplicate_stock(
+def test_two_shared_slots_and_overlapping_signals_cannot_duplicate_stock(
     tmp_path, monkeypatch
 ):
     from copy import deepcopy
@@ -401,9 +401,9 @@ def test_three_shared_slots_and_overlapping_signals_cannot_duplicate_stock(
     result = env.executor.process(
         now=NOW, validation=env.validation, admission_guard=lambda c: True
     )
-    assert result["opened_count"] == 3
+    assert result["opened_count"] == 2
     positions = env.runtime.snapshot()["positions"]
-    assert len({row["symbol"] for row in positions}) == 3
+    assert len({row["symbol"] for row in positions}) == 2
     assert sum(row["quantity"] * row["average_price"] for row in positions) <= 80000
     assert (
         env.executor.process(
