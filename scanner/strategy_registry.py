@@ -18,7 +18,7 @@ from scanner.weekly_floor import STRATEGY_ID as WEEKLY_FLOOR_ID
 
 # Indicator corrections invalidate historical promotion evidence as well as
 # strategy edits. Existing paper positions retain their exit-only lineage.
-REGISTRY_VERSION = "strategy-v17-gemini-loss-controls"
+REGISTRY_VERSION = "strategy-v18-ema-swing-volume-pivots"
 
 
 @dataclass(frozen=True, slots=True)

@@ -100,10 +100,9 @@ class YearlyReferenceCache:
                         self._levels.popitem(last=False)
         out = add_native(attach_references(frame, maps))
         out.attrs["annual_reference_rows"] = rows
-        from scanner.approved_strategies import VERSION as current_version
-        from scanner.gemini_policy import VERSION as gemini_version
+        from scanner.approved_strategies import GEMINI_VERSIONS, VERSION
 
-        if interval == "1d" and current_version == gemini_version:
+        if interval == "1d" and VERSION in GEMINI_VERSIONS:
             from scanner.gemini_policy import attach_regime
 
             observed_index = local_now(now)

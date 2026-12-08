@@ -16,7 +16,7 @@ def test_strategy_registry_api_lists_without_starting_runtime_work():
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["version"] == "strategy-v17-gemini-loss-controls"
+    assert payload["version"] == "strategy-v18-ema-swing-volume-pivots"
     assert payload["count"] == 9
     assert payload["readiness"]["scan_started"] is False
     assert payload["readiness"]["paper_orders_created"] is False

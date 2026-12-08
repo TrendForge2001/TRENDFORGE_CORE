@@ -177,6 +177,15 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
         and plan.get("policy_version") == BASKET_VERSION
         and plan.get("position_sizing") == "equal_capital"
     )
+    from scanner.approved_strategies import EMA_SWING_PIVOT_VERSION, IDS
+
+    if (
+        plan.get("policy_version") == EMA_SWING_PIVOT_VERSION
+        and plan.get("strategy_id") == IDS[2]
+        and risk > 0
+        and (plan["partial_target"] - entry) / risk + 1e-6 < policy["minimum_rr"]
+    ):
+        reasons.append("first_pivot_reward_risk_below_minimum")
     if risk <= 0:
         reasons.append("stoploss_invalid")
     elif (
@@ -273,7 +282,9 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
         )
     targets = [(target, quantity)] if target is not None else []
     if plan.get("partial_exits"):
-        targets.append((plan["partial_target"], quantity // 2))
+        targets = [(plan["partial_target"], quantity // 2)] + (
+            [(target, quantity - quantity // 2)] if target is not None else []
+        )
     if plan.get("annual"):
         targets = [
             (plan["partial_target"], quantity // 2),
