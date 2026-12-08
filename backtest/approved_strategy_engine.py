@@ -79,7 +79,13 @@ class ApprovedStrategyBacktestEngine:
 
             loss_control_profile = (
                 PROFILE
-                if strategy_id in STRATEGIES and mode == "swing" and policy is None
+                if strategy_id in STRATEGIES
+                and not (
+                    strategy_id == rules.IDS[2]
+                    and context.policy_version == rules.EMA_SWING_PIVOT_VERSION
+                )
+                and mode == "swing"
+                and policy is None
                 else None
             )
         if loss_control_profile is not None:
@@ -97,7 +103,7 @@ class ApprovedStrategyBacktestEngine:
         from scanner import gemini_policy
 
         gemini = (
-            context.policy_version == gemini_policy.VERSION
+            context.policy_version in rules.GEMINI_VERSIONS
             and strategy_id in gemini_policy.TARGETED
         )
         if risk_fraction is None:
@@ -623,6 +629,10 @@ class ApprovedStrategyBacktestEngine:
                         stamp,
                         "R1_PARTIAL_PROFIT"
                         if position["annual"]
+                        else "WEEKLY_PIVOT_PARTIAL_PROFIT"
+                        if position.get("policy_version")
+                        == rules.EMA_SWING_PIVOT_VERSION
+                        and strategy_id == rules.IDS[2]
                         else "SWING_1_5R_PARTIAL_PROFIT",
                         position["quantity"] // 2,
                         limit=position["partial_target"],

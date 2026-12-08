@@ -14,6 +14,11 @@ from services.approved_paper_plan import from_signal
 from tests.test_approved_horizon_strategies import pair
 
 
+@pytest.fixture(autouse=True)
+def frozen_gemini_revision(monkeypatch):
+    monkeypatch.setattr(rules, "VERSION", policy.VERSION)
+
+
 def setup(n=3):
     key, context, previous, row = pair(n)
     for item in (previous, row):

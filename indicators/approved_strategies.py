@@ -90,6 +90,7 @@ def add_native(frame):
         )
     if "VOL_SMA_20" not in out:
         out["VOL_SMA_20"] = out.volume.rolling(20).mean()
+    out["VOL_SMA_60_PREV"] = out.volume.shift().rolling(60).mean()
     out["VOL_SMA_20_PREV"] = out.volume.shift().rolling(20).mean()
     out["LOW_20_PREV"] = out.low.shift().rolling(20).min()
     out["EMA_HIGH_9"] = out.high.ewm(span=9, adjust=False).mean()

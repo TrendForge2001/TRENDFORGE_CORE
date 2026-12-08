@@ -333,7 +333,7 @@ def run_shared_book(
                 )
                 continue
             if (
-                p.get("annual")
+                (p.get("annual") or p.get("partial_exits"))
                 and not p["partial_taken"]
                 and bar.high >= p["partial_target"]
             ):
@@ -341,7 +341,9 @@ def run_shared_book(
                     symbol,
                     max(float(bar.open), p["partial_target"]),
                     stamp,
-                    "R1_PARTIAL_PROFIT",
+                    "R1_PARTIAL_PROFIT"
+                    if p["annual"]
+                    else "WEEKLY_PIVOT_PARTIAL_PROFIT",
                     p["quantity"] // 2,
                     p["partial_target"],
                 )

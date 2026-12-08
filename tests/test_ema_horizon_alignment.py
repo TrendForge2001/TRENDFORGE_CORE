@@ -201,7 +201,7 @@ def test_long_term_plans_keep_yearly_partial_targets_and_conditional_stops(n):
 
 
 def test_old_registry_evidence_is_invalidated_and_new_pair_count_is_explicit():
-    assert REGISTRY_VERSION == "strategy-v17-gemini-loss-controls"
+    assert REGISTRY_VERSION == "strategy-v18-ema-swing-volume-pivots"
     engine = MultiStrategyBacktestEngine()
     pairs = []
     for key in rules.IDS:

@@ -18,8 +18,10 @@ from scanner.vwma_yearly import opening_gap_exit, stop_conditions
 LEGACY_VERSION = "approved-horizon-strategies-v1"
 EMA_VERSION = "approved-horizon-strategies-v2-ema-periods"
 
-VERSION = gemini_policy.VERSION
-SUPPORTED_VERSIONS = frozenset({LEGACY_VERSION, EMA_VERSION, VERSION})
+EMA_SWING_PIVOT_VERSION = "approved-horizon-strategies-v4-ema-swing-volume-pivots"
+VERSION = EMA_SWING_PIVOT_VERSION
+GEMINI_VERSIONS = frozenset({gemini_policy.VERSION, VERSION})
+SUPPORTED_VERSIONS = frozenset({LEGACY_VERSION, EMA_VERSION, *GEMINI_VERSIONS})
 STATUS = "approved_horizon_execution"
 IDS = (
     "tf_intraday_ema9_20_momentum",
@@ -57,6 +59,7 @@ KEYS = (
     "RSI_WILDER_14",
     "VOL_SMA_20",
     "VOL_SMA_20_PREV",
+    "VOL_SMA_60_PREV",
     "ADX",
     "+DI",
     "-DI",
@@ -259,13 +262,87 @@ def anchor(key, row, context):
     return min(eligible, key=lambda item: abs(item[1] - close)) if eligible else None
 
 
+def volume_ratio_60(row):
+    volume, average = (number(row.get(k)) for k in ("volume", "VOL_SMA_60_PREV"))
+    return (
+        volume / average
+        if volume is not None and average is not None and average > 0
+        else 0.0
+    )
+
+
+def swing_pivot_plan(row, price, tick, *, check_fill):
+    fast, slow = (number(row.get(k)) for k in ("EMA_20", "EMA_50"))
+    if check_fill and any(
+        ema is None or not ema < price <= ema * 1.01 for ema in (fast, slow)
+    ):
+        return {}
+    levels = {
+        name: number(row.get(f"FIB_WEEK_{name}")) for name in (*LEVELS, "S3", "R3")
+    }
+    below = [
+        value for value in levels.values() if value is not None and 0 < value < price
+    ]
+    targets = sorted(
+        {
+            tick_price(value, tick, True)
+            for value in levels.values()
+            if value is not None and value > price
+        }
+    )
+    if not below or len(targets) < 2:
+        return {}
+    stop = tick_price(max(below), tick, False)
+    if not 0 < stop < price < targets[0] < targets[1]:
+        return {}
+    risk = price - stop
+    return {
+        "entry": price,
+        "stoploss": stop,
+        "target2": targets[1],
+        "partial_target": targets[0],
+        "risk_per_share": risk,
+        "reward_risk": (targets[1] - price) / risk,
+        "risk_reward": f"1:{(targets[1] - price) / risk:.2f}",
+        "stop_is_resting_order": True,
+        "entry_pivots": levels,
+        "partial_exits": True,
+        "capital_fraction_cap": 0.33,
+        "strategy_risk_fraction": 0.005,
+    }
+
+
 def native_entry_checks(key, previous, row, context):
     n = NUMBERS[key]
     close, average, volume = (
         number(row.get(k)) for k in ("close", "VOL_SMA_20", "volume")
     )
     checks = {"valid_completed_price": close is not None and close > 0}
-    if n in (1, 2, 3, 4, 5, 6, 7, 8):
+    if n == 3 and context.policy_version == EMA_SWING_PIVOT_VERSION:
+        rsi, prior_rsi, fast, slow, opening = (
+            number(source.get(name))
+            for source, name in (
+                (row, "RSI_WILDER_14"),
+                (previous, "RSI_WILDER_14"),
+                (row, "EMA_20"),
+                (row, "EMA_50"),
+                (row, "open"),
+            )
+        )
+        ratio = volume_ratio_60(row)
+        crossed = cross(previous, row, "EMA_20", "EMA_50")
+        buying_breakout = (
+            ratio > 3
+            and None not in (close, opening, fast, slow, rsi, prior_rsi)
+            and close > max(opening, fast)
+            and fast > slow
+            and rsi > prior_rsi
+        )
+        checks["rsi14_above_60"] = rsi is not None and rsi > 60
+        checks["crossover_or_buying_volume_breakout"] = (
+            crossed and ratio >= 2
+        ) or buying_breakout
+    elif n in (1, 2, 3, 4, 5, 6, 7, 8):
         fast, slow = period_pair(key, context)
         prefix = "VWMA" if key in VWMA else "EMA"
         sign = -1 if key in BEARISH else 1
@@ -363,7 +440,12 @@ def plan_for(key, row, context, *, entry=None):
     selected = anchor(key, row, context) if n >= 12 else None
     levels = pivot_values(key, row, context) if n >= 12 else {}
     target, reference = None, None
-    if not annual(key, context):
+    if n == 3 and context.policy_version == EMA_SWING_PIVOT_VERSION:
+        plan = swing_pivot_plan(row, price, tick, check_fill=entry is not None)
+        if not plan:
+            return {}
+        levels = plan["entry_pivots"]
+    elif not annual(key, context):
         if n == 1:
             reference = number(row.get("low"))
         elif n in (2, 4, 8):
@@ -483,10 +565,11 @@ def plan_for(key, row, context, *, entry=None):
         else None,
         last_candle_at=None,
     )
-    if context.policy_version == gemini_policy.VERSION:
+    if context.policy_version in GEMINI_VERSIONS:
         if key in gemini_policy.SWING and not gemini_policy.regime_pass(row):
             return {}
-        plan = gemini_policy.protect(plan)
+        if n != 3 or context.policy_version != EMA_SWING_PIVOT_VERSION:
+            plan = gemini_policy.protect(plan)
     return plan
 
 
@@ -545,6 +628,22 @@ def closed_exit(previous, row, position, context):
     close = number(row.get("close"))
     if close is None:
         return None
+    if n == 3 and context.policy_version == EMA_SWING_PIVOT_VERSION:
+        ema, rsi, opening = (
+            number(row.get(k)) for k in ("EMA_20", "RSI_WILDER_14", "open")
+        )
+        if (
+            None not in (ema, rsi, opening)
+            and close < min(ema, opening)
+            and rsi < 50
+            and volume_ratio_60(row) > 1
+        ):
+            return "EMA20_RSI_VOLUME_BREAKDOWN_EXIT"
+        if position.get("partial_taken") and ema is not None:
+            position["stoploss"] = max(position["stoploss"], ema)
+            if close < position["stoploss"]:
+                return "EMA20_TRAILING_EXIT"
+        return None
     reason = None
     if position.get("annual"):
         checks = stop_conditions(previous, row, position["stoploss"])
@@ -556,7 +655,7 @@ def closed_exit(previous, row, position, context):
         ):
             reason = "SELLING_VOLUME_SUPPORT_EXIT"
         elif not (
-            position.get("policy_version") == gemini_policy.VERSION
+            position.get("policy_version") in GEMINI_VERSIONS
             and key in gemini_policy.POSITIONAL
         ) and bearish_setup(key, previous, row, context):
             reason = "BEARISH_SETUP_EXIT"
@@ -669,7 +768,7 @@ def evaluate(previous, row, context, key):
         liquidity_confirmation=context.liquidity_confirmation,
     )
     checks = native_entry_checks(key, previous, row, context)
-    if context.policy_version == gemini_policy.VERSION and key in gemini_policy.SWING:
+    if context.policy_version in GEMINI_VERSIONS and key in gemini_policy.SWING:
         checks["nifty50_close_above_daily_ema50"] = gemini_policy.regime_pass(row)
     raw_pass = all(checks.values())
     only_exit = exit_only(key, context.mode)
@@ -689,10 +788,11 @@ def evaluate(previous, row, context, key):
         ) < (14, 30)
     entered = all(checks.values()) and not only_exit
     exit_now = raw_pass if only_exit else bearish_setup(key, previous, row, context)
-    if (
-        context.policy_version == gemini_policy.VERSION
-        and key in gemini_policy.POSITIONAL
-    ):
+    if NUMBERS[key] == 3 and context.policy_version == EMA_SWING_PIVOT_VERSION:
+        exit_now = bool(
+            closed_exit(previous, row, {"strategy_id": key, "direction": 1}, context)
+        )
+    if context.policy_version in GEMINI_VERSIONS and key in gemini_policy.POSITIONAL:
         exit_now = False
     return dict(
         strategy_id=key,
@@ -804,7 +904,12 @@ def definition(item):
             indicators.append("EMA_50" if n == 18 else "FIB_MONTH_LOW")
         periods = ("DAY",) if n <= 13 else ("WEEK",) if n <= 17 else ("MONTH",)
         indicators.extend(f"FIB_{p}_{level}" for p in periods for level in LEVELS)
-    if n in (2, 3, 4, 5, 6, 7, 8, 16, 17, 18, 19):
+    if n == 3:
+        indicators.extend(
+            ("RSI_WILDER_14", "VOL_SMA_60_PREV", *gemini_policy.REGIME_COLUMNS)
+        )
+        indicators.extend(f"FIB_WEEK_{level}" for level in (*LEVELS, "R3", "S3"))
+    elif n in (2, 4, 5, 6, 7, 8, 16, 17, 18, 19):
         indicators.extend(("RSI_WILDER_14", "VOL_SMA_20"))
     elif n in (9, 10):
         indicators.append("VOL_SMA_20")
@@ -819,7 +924,13 @@ def definition(item):
             "Fibonacci pivot."
         )
     )
-    return replace(
+    if n == 3:
+        entry = (
+            "RSI14 above 60 and Nifty 50 above EMA50. Fresh EMA20/50 bullish crossover "
+            "with at least 2x prior 60-session volume, or above 3x with EMA20 above EMA50, "
+            "a bullish close above both EMAs and rising RSI. Fill within 1% above both signal EMAs."
+        )
+    updated = replace(
         item,
         name=NAMES[n - 1],
         family="approved_horizon_rules",
@@ -877,3 +988,21 @@ def definition(item):
             "details.",
         ),
     )
+    if n == 3:
+        return replace(
+            updated,
+            exit_rules=(
+                "Exit on a bearish close below EMA20 with RSI14 below 50 and volume above the prior 60-session average.",
+            ),
+            target_rules=(
+                "Take half at the first higher weekly Fibonacci pivot; trail the remainder on EMA20 toward the next pivot.",
+            ),
+            stoploss_rules=(
+                "Protect below the fill at the closest weekly Fibonacci pivot.",
+            ),
+            risk_rules=(
+                *updated.risk_rules,
+                "Up to 33% of capital subject to shared limits.",
+            ),
+        )
+    return updated
