@@ -184,7 +184,9 @@ def observe_opening(runtime, symbol, previous, current):
             return plan["pending_exit_reason"]
         if pd.Timestamp(current.name).date() < pd.Timestamp(position.entry_at).date():
             return None
-        if rules.opening_exit(previous, current, plan):
+        if plan.get("policy_version") != basket.VERSION and rules.opening_exit(
+            previous, current, plan
+        ):
             plan["pending_exit_reason"] = "RSI_GAP_OPEN_EXIT"
             runtime.trades.update_paper_plan(
                 runtime._trade_ids[symbol], plan, position.stoploss

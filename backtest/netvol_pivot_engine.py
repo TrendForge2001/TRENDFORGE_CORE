@@ -69,20 +69,12 @@ class NetVolumePivotBacktestEngine(VwmaYearlyBacktestEngine):
         }
 
     def fill_plan(self, strategy_id, candidate, tick, fill, context):
-        plan = candidate["entry_plan"]
-        first = plan["partial_target"] or plan["target2"]
-        fast = candidate["signal_row"]["signal_EMA_20"]
-        extension = 1.12 if context.mode == "positional" else 1.08
-        if not max(plan["entry_pivot"], fast) < fill < first or fill > fast * extension:
-            return {}
-        risk = fill - plan["stoploss"]
-        if risk <= 0 or (first - fill) / risk < 1.5:
-            return {}
-        return {
-            **plan,
-            "risk_per_share": risk,
-            "sizing_distance": max(risk, fill * 0.035),
-            "reward_risk": (first - fill) / risk,
-            "risk_reward": f"1:{(first - fill) / risk:.2f}",
-            "second_target": first,
-        }
+        plan = rules.fill_plan(
+            candidate["entry_plan"],
+            fill,
+            candidate["signal_row"]["signal_EMA_20"],
+            weekly=context.mode == "positional",
+        )
+        if plan:
+            plan["second_target"] = plan["target2"]
+        return plan

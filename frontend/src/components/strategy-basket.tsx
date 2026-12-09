@@ -90,10 +90,10 @@ export default function StrategyBasket() {
   };
   const priorMomentumEvidenceMissing = visible.some(row => row.status === "momentum_filtered" && row.rsi_passed == null);
   return <>
-    <header className="page-heading"><div><h1>Strategy Basket</h1><p>Nifty Total Market · Daily EMA 20/50 and yearly Fibonacci pivots</p></div></header>
+    <header className="page-heading"><div><h1>Strategy Basket</h1><p>Nifty Total Market · Daily EMA 20/50, Net Volume and yearly Fibonacci pivots</p></div></header>
     <section className="panel streak-catalog">
-      <p>Close must be within 1% above both EMAs. Wilder RSI-14 must exceed 50, and volume must exceed SMA-20.</p>
-      <p>EMA, RSI and volume determine entry eligibility; price need not be between S1 and R1 or touch a pivot. Use the next higher yearly pivots as targets, skipping levels that cannot cover modeled trading costs. Take half at the first viable target and the balance at the next; if only R3 remains, exit the full position there. No minimum 2R is required. Use S2 as the stop, with S3 as fallback when S2 is not below the fill. The shared paper account allows two positions, each using up to 50% capital including entry fees.</p>
+      <p>EMA20 must be above EMA50, with the daily close within 8% above EMA20. RSI-14 must be between 50 and 70 and rising or above its 5-bar average. Require bullish signed volume above 1.2× the prior 20-day average and a positive 5-day signed-volume sum.</p>
+      <p>Enter on a bounce or breakout at yearly S1, P or R1 with at least 1.5R to the first target. Use the tighter valid EMA50 or pivot support for the protective stop and a 3.5% risk-sizing floor. Book half at the first target and the rest at the next, or exit the full position when only R3 remains. Heavy selling below EMA20 also triggers an exit.</p>
       <p className="muted">Kite requests start at least 3.25 seconds apart for this scan. Batches are saved on the server. Keep this page open to continue scanning and resume from the last saved batch after reopening.</p>
       <p>Scan and send to paper queues qualifying setups from the completed scan. Paper automation must be on before the executor can enter them.</p>
       <div className="paper-tabs">
@@ -110,7 +110,7 @@ export default function StrategyBasket() {
         ["Constituents", scope.stale_membership ? "Cached membership" : "NSE membership"],
       ]} /></div>}
       {error && <p role="alert" className="negative">{error}</p>}
-      {scope && scope.basket_policy_version !== "ema-yearly-pivot-basket-paper-v3-open-bands" && <p className="warning">Saved results use earlier pivot rules. Start a fresh scan to apply unrestricted pivot bands and current trade plans.</p>}
+      {scope && scope.basket_policy_version !== "ema-net-volume-pivot-basket-paper-v4" && <p className="warning">Saved results use earlier pivot rules. Start a fresh scan to apply the Net Volume strategy.</p>}
       {scope && !running && rows.length < scope.count && <p className="warning">Partial results. {scope.count - rows.length} stocks remain unevaluated.</p>}
       {previous && previous.id !== runId && <button className="button" onClick={() => setShowPrevious(!showPrevious)}>
         {showPrevious ? "Show current scan" : "Show last completed basket"}
@@ -121,10 +121,10 @@ export default function StrategyBasket() {
         <table className="tf-facts" aria-label="Strategy basket filter stages">
           <thead><tr><th scope="col">Stage</th><th scope="col">Rule</th><th scope="col">Stocks passed</th></tr></thead>
           <tbody>
-            <tr><th scope="row">EMA proximity</th><td>Within 1% above EMA-20 and EMA-50</td><td>{stages.ema}</td></tr>
-            <tr><th scope="row">RSI</th><td>Wilder RSI-14 above 50</td><td>{priorMomentumEvidenceMissing ? "Available on a fresh scan" : stages.rsi}</td></tr>
-            <tr><th scope="row">Volume</th><td>Volume above SMA-20 after the RSI filter</td><td>{stages.volume}</td></tr>
-            <tr><th scope="row">Pivot plan</th><td>Targets above the fill and an S2/S3 stop below it; no S1–R1 entry range</td><td>{stages.pivot}</td></tr>
+            <tr><th scope="row">EMA proximity</th><td>EMA20 above EMA50 and close within 8% above EMA20</td><td>{stages.ema}</td></tr>
+            <tr><th scope="row">RSI</th><td>RSI-14 between 50 and 70 with momentum</td><td>{priorMomentumEvidenceMissing ? "Available on a fresh scan" : stages.rsi}</td></tr>
+            <tr><th scope="row">Volume</th><td>Signed volume above 1.2× prior SMA20 and positive 5-day sum</td><td>{stages.volume}</td></tr>
+            <tr><th scope="row">Pivot plan</th><td>S1/P/R1 bounce or breakout with at least 1.5R to first target</td><td>{stages.pivot}</td></tr>
           </tbody>
         </table>
       </section>}

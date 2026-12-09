@@ -83,10 +83,13 @@ def deliver(repository, auto_entry, quotes, *, now, stopped_at, guard):
             continue
         try:
             plan = basket_paper_plan.plan_at_fill(
-                {"pivot_levels": row["pivot_levels"], "entry_pivot": row["pivot"]},
+                {
+                    "policy_version": basket_paper_plan.VERSION,
+                    "signal_evidence": row["signal_evidence"],
+                },
                 quote["last_price"],
             )
-        except ValueError:
+        except (KeyError, TypeError, ValueError):
             skipped.append(
                 {
                     "symbol": row["symbol"],
@@ -98,7 +101,7 @@ def deliver(repository, auto_entry, quotes, *, now, stopped_at, guard):
             {
                 "symbol": row["symbol"],
                 "strategy_id": basket_paper_plan.STRATEGY_ID,
-                "strategy_name": basket_paper_plan.NAME,
+                "strategy_name": "EMA 20/50 · Net Volume · Yearly Fibonacci Basket",
                 "strategy_source": "strategy_basket",
                 "source_scan_run_id": run["id"],
                 "entry_bar_at": scope["candle_at"],
