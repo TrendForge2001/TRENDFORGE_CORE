@@ -46,7 +46,13 @@ def test_old_scan_is_not_replayed_under_new_pivot_rules(book, monkeypatch):
     assert saved_basket(book.db)["paper"]["rows"]
     repository = StrategyRuntimeStateRepository(db=book.db)
     handoff.deliver(
-        repository, book.auto, None, now=NOW, stopped_at=None, guard=lambda _: True
+        repository,
+        book.auto,
+        None,
+        now=NOW,
+        stopped_at=None,
+        guard=lambda _: True,
+        scanner=None,
     )
     assert (
         handoff.status(repository, None)["status"]

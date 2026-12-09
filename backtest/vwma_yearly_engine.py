@@ -240,7 +240,11 @@ class VwmaYearlyBacktestEngine:
                     reject(
                         symbol,
                         stamp,
-                        "gap_or_slippage_failed_annual_target_or_second_support",
+                        (
+                            "opening_fill_failed_pivot_reward_or_weekly_stop_4_to_7_percent"
+                            if self.net_volume and mode == "positional"
+                            else "gap_or_slippage_failed_annual_target_or_second_support"
+                        ),
                     )
                     continue
                 budget = available * candidate["score"] / total_score
@@ -293,6 +297,7 @@ class VwmaYearlyBacktestEngine:
                     "planned_initial_risk": quantity * reference_risk,
                     "sizing_reference_is_conditional": not self.net_volume,
                     "partial_taken": False,
+                    "post_partial_stop": plan.get("post_partial_stop"),
                     "stop_reference_history": [],
                     "exit_legs": [],
                     "indicators": candidate["indicators"],
@@ -341,6 +346,16 @@ class VwmaYearlyBacktestEngine:
                         limit=position["partial_target"],
                     )
                     position["partial_taken"] = True
+                    if position["post_partial_stop"] is not None:
+                        position["stoploss"] = position["post_partial_stop"]
+                        position["stop_reference_history"].append(
+                            {"confirmed_at": stamp.isoformat(), "reference": position["stoploss"]}
+                        )
+                        # Daily OHLC cannot order a new stop and a target touch.
+                        # Use the stop first when both could have occurred after the partial.
+                        if float(row["low"]) <= position["stoploss"]:
+                            close_position(symbol, position["stoploss"], stamp, "STOPLOSS")
+                            continue
                 if (
                     (position["partial_taken"] or position["partial_target"] is None)
                     and (strategy_id != STRATEGY_ID or profit_confirmation(previous[symbol]))

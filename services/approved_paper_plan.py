@@ -78,6 +78,7 @@ def validate(key, plan, *, entry, stop, target, mode, restoring=False):
         if plan.get(field) != expected.get(field):
             raise ValueError("Approved paper plan policy mismatch")
     for field in (
+        "post_partial_stop",
         "sizing_distance",
         "strategy_risk_fraction",
         "capital_fraction_cap",
@@ -184,7 +185,7 @@ def observe_opening(runtime, symbol, previous, current):
             return plan["pending_exit_reason"]
         if pd.Timestamp(current.name).date() < pd.Timestamp(position.entry_at).date():
             return None
-        if plan.get("policy_version") != basket.VERSION and rules.opening_exit(
+        if plan.get("policy_version") not in basket.NET_VOLUME_VERSIONS and rules.opening_exit(
             previous, current, plan
         ):
             plan["pending_exit_reason"] = "RSI_GAP_OPEN_EXIT"
