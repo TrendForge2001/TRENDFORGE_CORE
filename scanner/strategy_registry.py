@@ -11,6 +11,7 @@ from dataclasses import asdict, dataclass, replace
 from typing import Any
 
 from scanner.ema_pivot_setups import EMA_PIVOT_SETUPS, setup_indicators
+from scanner.netvol_ema_rsi_pivot import INDICATORS as NETVOL_INDICATORS, STRATEGY_ID as NETVOL_ID
 from scanner.vwma_yearly import INDICATORS as VWMA_YEARLY_INDICATORS
 from scanner.vwma_yearly import STRATEGY_ID as VWMA_YEARLY_ID
 from scanner.weekly_floor import INDICATORS as WEEKLY_FLOOR_INDICATORS
@@ -654,7 +655,22 @@ VWMA_YEARLY_STRATEGY = _s(
         "Fetch five years for annual references and warm-up; selected period limits execution. Same-bar ambiguity favors stops. No empirical profitability claim.",
     ),
 )
-STRATEGIES = (*STRATEGIES, *EMA_PIVOT_STRATEGIES, WEEKLY_FLOOR_STRATEGY, VWMA_YEARLY_STRATEGY)
+NETVOL_STRATEGY = _s(
+    NETVOL_ID, "EMA 20/50 · Net Volume · Yearly Fibonacci",
+    "user_analysis", "netvol_ema_rsi_pivot",
+    "Long-only daily swing and weekly positional signals.",
+    modes=("swing", "positional"), intervals=("1d", "1wk"), default_interval="1d",
+    indicators=NETVOL_INDICATORS,
+    entry=("EMA20 above EMA50 with close above EMA20. Maximum extension is 8% daily and 12% weekly.",
+           "RSI14 between 50 and 70, rising or above SMA5. Bullish signed volume above 1.2x prior SMA20 and positive five-bar sum.",
+           "Reclaim or bounce at yearly S1, P, or R1 with at least 1.5R to the first higher resistance."),
+    exit=("Exit longs on a close below EMA20 with negative signed volume exceeding 1.2x prior SMA20.",),
+    targets=("Take half at the first higher yearly resistance and close the balance at the next. With only R3 above entry, use it for the whole position.",),
+    stops=("Use a protective stop one tick below the tighter valid slow EMA or yearly pivot.",),
+    risk=("Use at least 3.5% distance for risk sizing.",), paper_eligible=False,
+    status="dedicated_research", notes=("Scanner supports completed daily and weekly candles.",),
+)
+STRATEGIES = (*STRATEGIES, *EMA_PIVOT_STRATEGIES, WEEKLY_FLOOR_STRATEGY, VWMA_YEARLY_STRATEGY, NETVOL_STRATEGY)
 
 # Definitions for retired rules remain private for exit-only handling of existing
 # positions. They are never returned by the active catalog or admitted for entry.
@@ -666,7 +682,7 @@ ACTIVE_STRATEGY_IDS = frozenset({
     "tf_intraday_ema9_20_short", "tf_intraday_vwma9_26_short",
     "tf_intraday_vwap_breakdown_short", "tf_intraday_low20_breakdown_short",
     "tf_intraday_ema_adx_continuation_short",
-}) | frozenset(EMA_PIVOT_SETUPS) | {WEEKLY_FLOOR_ID, VWMA_YEARLY_ID}
+}) | frozenset(EMA_PIVOT_SETUPS) | {WEEKLY_FLOOR_ID, VWMA_YEARLY_ID, NETVOL_ID}
 STRATEGIES = tuple(item for item in STRATEGIES if item.strategy_id in ACTIVE_STRATEGY_IDS)
 # Preserve historical definitions above for positions opened under earlier rules.
 from scanner.annual_exit_policy import AFFECTED, EXIT_INDICATORS, EXIT_ONLY, REVIEW_ONLY

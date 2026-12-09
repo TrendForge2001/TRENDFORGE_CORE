@@ -527,6 +527,9 @@ class TechnicalTradingService:
         from scanner.vwma_yearly import STRATEGY_ID as VWMA_YEARLY_ID
         from scanner.weekly_floor import STRATEGY_ID as WEEKLY_FLOOR_ID
 
+        from scanner import netvol_ema_rsi_pivot as netvol
+
+        is_netvol = strategy_id == netvol.STRATEGY_ID
         approved = active(strategy_id)
         shared_annual = strategy_id in AFFECTED
         vwma_yearly = strategy_id == VWMA_YEARLY_ID
@@ -550,6 +553,11 @@ class TechnicalTradingService:
             except ValueError as exc:
                 raise TechnicalTradingValidationError(str(exc)) from None
         profile, resolved_period = self._period(mode, period)
+        weekly_netvol = is_netvol and profile.mode == "positional"
+        if weekly_netvol:
+            from dataclasses import replace
+
+            profile = replace(profile, interval="1wk")
         try:
             registered_strategy = validate_workspace_strategy(mode, strategy_id)
         except ValueError:
@@ -581,9 +589,9 @@ class TechnicalTradingService:
             self.market_data,
             requested,
             period="5y"
-            if vwma_yearly or (shared_annual and profile.interval == "1d")
+            if is_netvol or vwma_yearly or (shared_annual and profile.interval == "1d")
             else resolved_period,
-            interval=profile.interval,
+            interval="1d" if is_netvol else profile.interval,
         ):
             if raw is None:
                 results.append(
@@ -602,14 +610,16 @@ class TechnicalTradingService:
             try:
                 completed = self._completed_bars(
                     raw,
-                    interval=profile.interval,
+                    interval="1d" if is_netvol else profile.interval,
                     now=observed_now,
                 )
                 if len(completed) < 60:
                     raise TechnicalTradingValidationError(
                         "At least 60 completed candles are required"
                     )
-                if vwma_yearly:
+                if is_netvol:
+                    frame = netvol.prepare(completed, weekly=weekly_netvol, now=observed_now)
+                elif vwma_yearly:
                     from scanner.vwma_yearly import prepare_daily
 
                     frame = prepare_daily(completed, now=observed_now)
@@ -632,7 +642,9 @@ class TechnicalTradingService:
                             now=observed_now,
                         )
                 signal = (
-                    latest_signal(frame, profile)
+                    netvol.signal(frame, weekly=weekly_netvol, tick=tick_size)
+                    if is_netvol
+                    else latest_signal(frame, profile)
                     if strategy_id is None
                     else workspace_signal(
                         frame,
@@ -645,12 +657,12 @@ class TechnicalTradingService:
                 )
                 risk = signal["risk"]
                 block_reason = self._execution_block_reason(
-                    frame,
+                    completed if is_netvol else frame,
                     mode=profile.mode,
                     now=observed_now,
                 )
                 data_block_reason = block_reason
-                if vwma_yearly or shared_annual or strategy_id in EMA_PIVOT_SETUPS:
+                if is_netvol or vwma_yearly or shared_annual or strategy_id in EMA_PIVOT_SETUPS:
                     block_reason = "research_next_candle_execution_not_paper_enabled"
                 eligible = bool(
                     signal["signal"] in {"BUY", "SELL"}
@@ -720,7 +732,7 @@ class TechnicalTradingService:
                             if signal["signal"] == "EXIT"
                             else {}
                         ),
-                        "research_setup": vwma_yearly
+                        "research_setup": is_netvol or vwma_yearly
                         or shared_annual
                         or strategy_id in EMA_PIVOT_SETUPS,
                         "fundamentals_used": False,
