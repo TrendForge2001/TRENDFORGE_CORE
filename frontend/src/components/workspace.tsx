@@ -262,6 +262,12 @@ function Launcher({
             ))}
           </select>
         </label>
+        {kind === "backtest" && (
+          <p className="subtle">
+            The backtest uses the selected stock list. The Big Shark selector
+            filters stocks in Run New Scan before technical evaluation.
+          </p>
+        )}
         {kind === "scan" && (
           <>
             <label>
