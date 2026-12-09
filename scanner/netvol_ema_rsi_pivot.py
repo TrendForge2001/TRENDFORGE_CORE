@@ -1,0 +1,149 @@
+"""Completed-bar, long-only EMA and signed-volume research signals."""
+
+from indicators.approved_strategies import add_native
+from indicators.yearly_fibonacci import annual_levels, attach_levels
+from scanner.portfolio_policy import number
+from scanner.weekly_floor import daily_history, local_now
+
+STRATEGY_ID = "tf_netvol_ema_rsi_pivot"
+INDICATORS = (
+    "EMA_20",
+    "EMA_50",
+    "RSI_WILDER_14",
+    "RSI_SMA_5",
+    "VOL_SMA_20_PREV",
+    "NET_VOLUME",
+    "NET_VOLUME_SUM_5",
+    *(f"FIB_YEAR_{key}" for key in ("S1", "P", "R1", "R2", "R3")),
+)
+
+
+def prepare(frame, *, weekly, now):
+    daily = daily_history(frame, now=now)
+    bars = daily
+    if weekly:
+        keys = daily.index.tz_localize(None).to_period("W-SUN")
+        bars = (
+            daily.groupby(keys)
+            .agg(
+                open=("open", "first"),
+                high=("high", "max"),
+                low=("low", "min"),
+                close=("close", "last"),
+                volume=("volume", "sum"),
+            )
+            .iloc[1:]
+        )
+        bars.index = bars.index.end_time.floor("s").tz_localize(daily.index.tz)
+        bars = bars.loc[bars.index <= local_now(now)].copy()
+    out = add_native(bars)
+    for span in (20, 50):
+        out[f"EMA_{span}"] = out.close.ewm(
+            span=span, adjust=False, min_periods=span
+        ).mean()
+    out["RSI_SMA_5"] = out.RSI_WILDER_14.rolling(5).mean()
+    out["NET_VOLUME"] = out.volume * (
+        (out.close > out.open).astype(int) - (out.close < out.open).astype(int)
+    )
+    out["NET_VOLUME_SUM_5"] = out.NET_VOLUME.rolling(5).sum()
+    return attach_levels(out, annual_levels(daily))
+
+
+def signal(frame, *, weekly, tick):
+    from scanner.approved_strategies import tick_price
+
+    if len(frame) < 2:
+        raise ValueError("Insufficient completed signal bars")
+    previous, row = frame.iloc[-2], frame.iloc[-1]
+    values = {
+        name: number(row.get(name))
+        for name in (*INDICATORS, "open", "close", "low", "volume")
+    }
+    fast, slow, close, rsi, baseline = (
+        values[k]
+        for k in ("EMA_20", "EMA_50", "close", "RSI_WILDER_14", "VOL_SMA_20_PREV")
+    )
+    prior_close, prior_rsi = (
+        number(previous["close"]),
+        number(previous["RSI_WILDER_14"]),
+    )
+    average_rsi = values["RSI_SMA_5"]
+    net, flow = values["NET_VOLUME"], values["NET_VOLUME_SUM_5"]
+    pivots = {key: values[f"FIB_YEAR_{key}"] for key in ("S1", "P", "R1", "R2", "R3")}
+    touched = [
+        level
+        for level in (pivots["S1"], pivots["P"], pivots["R1"])
+        if level is not None
+        and 0 < level < close
+        and (prior_close <= level or values["low"] <= level)
+    ]
+    targets = [
+        tick_price(level, tick, True)
+        for level in (pivots["R1"], pivots["R2"], pivots["R3"])
+        if level is not None and level > close
+    ]
+    supports = [
+        level
+        for level in (slow, *pivots.values())
+        if level is not None and 0 < level < close
+    ]
+    stop = tick_price(max(supports) - tick, tick, False) if supports else None
+    risk = close - stop if stop is not None and 0 < stop < close else None
+    room = (targets[0] - close) / risk if targets and risk else None
+    checks = {
+        "native_indicator_warmup": None
+        not in (fast, slow, rsi, average_rsi, baseline, net, flow),
+        "ema_trend_and_extension": None not in (fast, slow)
+        and close > fast > slow > 0
+        and close <= fast * (1.12 if weekly else 1.08),
+        "rsi_momentum": rsi is not None
+        and 50 < rsi < 70
+        and (
+            (prior_rsi is not None and rsi > prior_rsi)
+            or (average_rsi is not None and rsi > average_rsi)
+        ),
+        "buying_volume": baseline is not None
+        and baseline > 0
+        and net is not None
+        and net > 1.2 * baseline
+        and flow is not None
+        and flow > 0,
+        "yearly_pivot_reclaim": bool(touched),
+        "headroom_to_first_target": room is not None and room >= 1.5,
+    }
+    distribution = (
+        fast is not None
+        and close < fast
+        and baseline is not None
+        and baseline > 0
+        and net is not None
+        and net < -1.2 * baseline
+    )
+    accepted = all(checks.values())
+    plan = {}
+    if accepted:
+        targets = sorted(set(targets))[:2]
+        plan = {
+            "entry": close,
+            "stoploss": stop,
+            "target2": targets[-1],
+            "partial_target": targets[0] if len(targets) == 2 else None,
+            "risk_per_share": risk,
+            "sizing_distance": max(risk, close * 0.035),
+            "reward_risk": room,
+            "entry_pivot": max(touched),
+            "pivot_levels": pivots,
+        }
+    label = "BUY" if accepted else "EXIT" if distribution else "WAIT"
+    score = round(100 * sum(checks.values()) / len(checks), 2)
+    return {
+        "signal": label,
+        "score": score,
+        "confidence": score,
+        "trigger": "Heavy selling volume below EMA20" if distribution else label,
+        "risk": plan,
+        "entry_plan": plan,
+        "evidence": checks,
+        "indicators": values,
+        "signal_semantics": "Long entry or exit only",
+    }

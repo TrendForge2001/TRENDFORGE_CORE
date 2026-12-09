@@ -64,6 +64,10 @@ class PortfolioBacktestService:
         from scanner.vwma_yearly import STRATEGY_ID as VWMA_YEARLY_ID
         from scanner.weekly_floor import STRATEGY_ID as WEEKLY_FLOOR_ID
 
+        from scanner.netvol_ema_rsi_pivot import STRATEGY_ID as NETVOL_ID
+
+        if strategy_id == NETVOL_ID:
+            raise TechnicalTradingValidationError("Net Volume EMA/Pivot is currently available in the scanner.")
         approved = active(strategy_id)
         overrides = {
             key: value
