@@ -50,11 +50,14 @@ def prepare(frame, *, weekly, now):
 
 
 def signal(frame, *, weekly, tick):
-    from scanner.approved_strategies import tick_price
-
     if len(frame) < 2:
         raise ValueError("Insufficient completed signal bars")
-    previous, row = frame.iloc[-2], frame.iloc[-1]
+    return signal_rows(frame.iloc[-2], frame.iloc[-1], weekly=weekly, tick=tick)
+
+
+def signal_rows(previous, row, *, weekly, tick):
+    from scanner.approved_strategies import tick_price
+
     values = {
         name: number(row.get(name))
         for name in (*INDICATORS, "open", "close", "low", "volume")

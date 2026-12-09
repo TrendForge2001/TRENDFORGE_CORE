@@ -66,8 +66,7 @@ class PortfolioBacktestService:
 
         from scanner.netvol_ema_rsi_pivot import STRATEGY_ID as NETVOL_ID
 
-        if strategy_id == NETVOL_ID:
-            raise TechnicalTradingValidationError("Net Volume EMA/Pivot is currently available in the scanner.")
+        net_volume = strategy_id == NETVOL_ID
         approved = active(strategy_id)
         overrides = {
             key: value
@@ -127,7 +126,12 @@ class PortfolioBacktestService:
             raise TechnicalTradingValidationError("Invalid NSE stock symbol")
         engine = SharedPortfolioEngine()
         try:
-            definition = engine.strategies.validate_strategy(strategy_id, mode=mode)
+            if net_volume:
+                from scanner.workspace_strategies import validate_workspace_strategy
+
+                definition = validate_workspace_strategy(mode, strategy_id)
+            else:
+                definition = engine.strategies.validate_strategy(strategy_id, mode=mode)
         except (ValueError, KeyError):
             raise TechnicalTradingValidationError(
                 "Choose an executable source strategy"
@@ -166,7 +170,7 @@ class PortfolioBacktestService:
                 period=f"{fetch_days(local_now(now), period, profile.interval)}d"
                 if approved
                 else "5y"
-                if vwma_yearly or (shared_annual and profile.interval == "1d")
+                if net_volume or vwma_yearly or (shared_annual and profile.interval == "1d")
                 else period,
                 interval=profile.interval,
             )
@@ -190,7 +194,17 @@ class PortfolioBacktestService:
                         )
                     if len(completed) < 60:
                         raise ValueError("Insufficient completed history")
-                    if vwma_yearly:
+                    if net_volume:
+                        from backtest.netvol_pivot_engine import prepare_execution
+                        from scanner.weekly_floor import local_now
+
+                        frame = prepare_execution(completed, weekly=mode == "positional", now=now)
+                        cutoff = local_now(now) - pd.DateOffset(years=int(period[0]))
+                        frame = frame.loc[frame.index >= cutoff]
+                        if not frame["signal_FIB_YEAR_P"].notna().any():
+                            raise ValueError("Complete previous-year pivot history is required")
+                        required = set(frame.columns)
+                    elif vwma_yearly:
                         from scanner.vwma_yearly import prepare_daily
                         from scanner.weekly_floor import local_now
 
@@ -263,7 +277,7 @@ class PortfolioBacktestService:
                             *definition["indicators"],
                             *setup_indicators(EMA_PIVOT_SETUPS[strategy_id]),
                         }
-                    elif not vwma_yearly:
+                    elif not vwma_yearly and not net_volume:
                         from indicators.indicator_engine import IndicatorEngine
 
                         required = {
@@ -303,15 +317,20 @@ class PortfolioBacktestService:
             alignment["excluded_symbols"].extend(unavailable)
             if progress:
                 progress("simulation", len(requested))
-            if vwma_yearly:
+            if net_volume:
+                from backtest.netvol_pivot_engine import NetVolumePivotBacktestEngine
+
+                engine = NetVolumePivotBacktestEngine()
+            elif vwma_yearly:
                 from backtest.vwma_yearly_engine import VwmaYearlyBacktestEngine
 
                 engine = VwmaYearlyBacktestEngine()
+            signal_interval = "1wk" if net_volume and mode == "positional" else profile.interval
             simulation = engine.run(
                 aligned,
                 strategy_id=strategy_id,
                 mode=mode,
-                interval=profile.interval,
+                interval=signal_interval,
                 cost_bps=costs,
                 slippage_bps=slip,
                 liquidity_confirmation=liquidity_confirmation,
@@ -343,7 +362,7 @@ class PortfolioBacktestService:
             "period": period,
             "strategy_id": strategy_id,
             "strategy": definition,
-            "interval": profile.interval,
+            "interval": signal_interval,
             **simulation,
             "created_at": service._timestamp(),
             "engine": {"name": "SharedPortfolioEngine", "version": engine.VERSION},
@@ -371,6 +390,17 @@ class PortfolioBacktestService:
                 "fundamentals_used": False,
             },
         }
+        if net_volume:
+            result["engine"] = {"name": "NetVolumePivotBacktestEngine", "version": engine.VERSION}
+            result["parameters"].update(
+                signal_interval=signal_interval,
+                execution_interval="1d",
+                entry_fill="next_observed_session_open_plus_slippage",
+                stop_is_resting_order=True,
+                same_bar_priority="stop_before_partial_and_final_targets",
+                risk_fraction=0.005,
+                sizing_distance_floor=0.035,
+            )
         if not shared_annual and strategy_id in EMA_PIVOT_SETUPS:
             from backtest.ema_pivot_engine import EmaPivotBacktestEngine
 
@@ -549,7 +579,7 @@ class PortfolioBacktestService:
                 "strategy_version": result["engine"]["version"],
                 "status": "completed",
                 "symbol": "PORTFOLIO",
-                "timeframe": profile.interval,
+                "timeframe": signal_interval,
                 "start_date": result["start_date"],
                 "end_date": result["end_date"],
                 "total_trades": metrics["total_trades"],

@@ -57,20 +57,12 @@ def workbench_router(technical_getter, *, quote_getter=None):
                 else "RESEARCH"
             )
             horizons = choices.get(key, [])
-            from scanner.netvol_ema_rsi_pivot import STRATEGY_ID as NETVOL_ID
-
-            backtest_horizons = (
-                []
-                if key == NETVOL_ID
-                else [
-                    horizon
-                    for horizon in horizons
-                    if not active(key)
-                    or not exit_only(
-                        key, "intraday" if horizon == "intraday" else "swing"
-                    )
-                ]
-            )
+            backtest_horizons = [
+                horizon
+                for horizon in horizons
+                if not active(key)
+                or not exit_only(key, "intraday" if horizon == "intraday" else "swing")
+            ]
             rows.append(
                 {
                     **definition,
