@@ -7,6 +7,7 @@ from backtest.multi_strategy_backtest_engine import MultiStrategyBacktestEngine
 from backtest.technical_realistic_engine import TechnicalRealisticBacktestEngine
 from indicators.indicator_engine import IndicatorEngine
 from scanner.ema_pivot_setups import EMA_PIVOT_SETUPS
+from scanner.netvol_ema_rsi_pivot import STRATEGY_ID as NET_VOLUME_ID
 from scanner.multi_strategy_engine import (
     CONFIRMATION_ONLY,
     REVIEW_REQUIRED,
@@ -41,11 +42,12 @@ def frames():
     return output
 
 
+# Net Volume uses its own native engine, covered in test_netvol_ema_rsi_pivot.py.
 CASES = [
     (row["strategy_id"], mode, "15m" if mode == "intraday" else "1d")
     for row in list_strategies()
     if row["strategy_id"]
-    not in set(EMA_PIVOT_SETUPS) | REVIEW_REQUIRED | CONFIRMATION_ONLY
+    not in set(EMA_PIVOT_SETUPS) | REVIEW_REQUIRED | CONFIRMATION_ONLY | {NET_VOLUME_ID}
     for mode in row["modes"]
     if ("15m" if mode == "intraday" else "1d") in row["intervals"]
 ]
