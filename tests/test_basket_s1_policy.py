@@ -1,8 +1,5 @@
 """User-approved S1/P entries, protective stops and equal-capital paper sizing."""
 
-from copy import deepcopy
-from types import SimpleNamespace
-
 from database.repositories.strategy_runtime_state_repository import (
     StrategyRuntimeStateRepository,
 )
@@ -35,59 +32,14 @@ def test_legacy_plans_keep_original_stop_and_targets():
     assert not plan["stop_is_resting_order"]
 
 
-def test_two_half_capital_fills_partial_at_p_and_stop_at_s2(book, monkeypatch):
-    monkeypatch.setenv("TRENDFORGE_PAPER_BASKET_ENABLED", "true")
-    repository = StrategyRuntimeStateRepository(db=book.db)
-    rows = [
-        dict(
-            symbol=symbol,
-            status="candidate",
-            first_target_r=0.3,
-            pivot=95,
-            pivot_levels=deepcopy(LEVELS),
-        )
-        for symbol in ("A", "B", "C")
-    ]
-    scope = dict(
-        count=3,
-        candle_at="2026-12-01",
-        paper_requested_at=NOW.isoformat(),
-        basket_policy_version=rules.VERSION,
-    )
-    save_batch(book.db, {}, "s1-run", scope, 0, rows)
-    quotes = SimpleNamespace(
-        prices_with_failures=lambda instruments, **kwargs: (
-            {
-                name: {"last_price": 97, "timestamp": NOW.isoformat()}
-                for name in instruments
-            },
-            {},
-        )
-    )
-    # Each candidate is independently checked against the same two-position book.
-    assert book.auto.max_entries_per_scan == 2
-    handoff.deliver(
-        repository, book.auto, quotes, now=NOW, stopped_at=None, guard=lambda _: True
-    )
-    positions = book.paper.runtime.portfolio.positions
-    assert len(positions) == 2
-    for position in positions.values():
-        assert 49_800 < position.quantity * position.average_price <= 50_000
-    assert (
-        "maximum_open_positions_reached"
-        in book.auto.account_entry_limits(NOW)["reasons"]
-    )
-    original = positions["A"].quantity
-    book.paper.monitor({"A": 99}, now=NOW)
-    assert positions["A"].quantity == original - original // 2
-    assert positions["A"].paper_plan["partial_taken"]
-    book.paper.monitor({"A": 90}, now=NOW)
-    assert "A" not in positions
-
-
 def test_old_scan_is_not_replayed_under_new_pivot_rules(book, monkeypatch):
     monkeypatch.setenv("TRENDFORGE_PAPER_BASKET_ENABLED", "true")
-    scope = dict(count=1, candle_at="2026-12-01", paper_requested_at=NOW.isoformat())
+    scope = dict(
+        count=1,
+        candle_at="2026-12-01",
+        paper_requested_at=NOW.isoformat(),
+        basket_policy_version=rules.OPEN_BANDS_VERSION,
+    )
     save_batch(
         book.db, {}, "old-run", scope, 0, [dict(symbol="OLD", status="candidate")]
     )

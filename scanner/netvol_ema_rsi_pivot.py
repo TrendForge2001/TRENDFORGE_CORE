@@ -36,6 +36,10 @@ def prepare(frame, *, weekly, now):
         )
         bars.index = bars.index.end_time.floor("s").tz_localize(daily.index.tz)
         bars = bars.loc[bars.index <= local_now(now)].copy()
+    return attach_levels(add_indicators(bars), annual_levels(daily))
+
+
+def add_indicators(bars):
     out = add_native(bars)
     for span in (20, 50):
         out[f"EMA_{span}"] = out.close.ewm(
@@ -46,7 +50,7 @@ def prepare(frame, *, weekly, now):
         (out.close > out.open).astype(int) - (out.close < out.open).astype(int)
     )
     out["NET_VOLUME_SUM_5"] = out.NET_VOLUME.rolling(5).sum()
-    return attach_levels(out, annual_levels(daily))
+    return out
 
 
 def signal(frame, *, weekly, tick):
@@ -114,14 +118,7 @@ def signal_rows(previous, row, *, weekly, tick):
         "yearly_pivot_reclaim": bool(touched),
         "headroom_to_first_target": room is not None and room >= 1.5,
     }
-    distribution = (
-        fast is not None
-        and close < fast
-        and baseline is not None
-        and baseline > 0
-        and net is not None
-        and net < -1.2 * baseline
-    )
+    distribution = distribution_exit(row)
     accepted = all(checks.values())
     plan = {}
     if accepted:
@@ -149,4 +146,45 @@ def signal_rows(previous, row, *, weekly, tick):
         "evidence": checks,
         "indicators": values,
         "signal_semantics": "Long entry or exit only",
+    }
+
+
+def distribution_exit(row):
+    fast, close, opening, volume, baseline = (
+        number(row.get(key))
+        for key in ("EMA_20", "close", "open", "volume", "VOL_SMA_20_PREV")
+    )
+    net = number(row.get("NET_VOLUME"))
+    selling = (
+        net
+        if net is not None
+        else -volume
+        if None not in (close, opening, volume) and close < opening
+        else 0
+    )
+    return (
+        None not in (fast, close, baseline)
+        and close < fast
+        and baseline > 0
+        and selling < -1.2 * baseline
+    )
+
+
+def fill_plan(plan, fill, fast, *, weekly):
+    if not plan or number(fill) is None or number(fast) is None:
+        return {}
+    first = plan["partial_target"] or plan["target2"]
+    extension = 1.12 if weekly else 1.08
+    if not max(plan["entry_pivot"], fast) < fill < first or fill > fast * extension:
+        return {}
+    risk = fill - plan["stoploss"]
+    if risk <= 0 or (first - fill) / risk < 1.5:
+        return {}
+    return {
+        **plan,
+        "entry": fill,
+        "risk_per_share": risk,
+        "sizing_distance": max(risk, fill * 0.035),
+        "reward_risk": (first - fill) / risk,
+        "risk_reward": f"1:{(first - fill) / risk:.2f}",
     }

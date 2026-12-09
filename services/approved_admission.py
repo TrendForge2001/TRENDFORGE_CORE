@@ -19,7 +19,10 @@ def prepare(key, source, raw, policy):
     price = execution_costs.fill(raw, sign, costs, opening=True)
     from services import basket_paper_plan as basket
 
-    if key == basket.STRATEGY_ID and source.get("policy_version") == basket.VERSION:
+    if (
+        key == basket.STRATEGY_ID
+        and source.get("policy_version") == basket.OPEN_BANDS_VERSION
+    ):
         source = {
             **source,
             "planning_costs": costs,

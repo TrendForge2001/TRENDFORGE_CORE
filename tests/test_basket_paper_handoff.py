@@ -42,7 +42,23 @@ def queue(book, *, paper=True, candle_at=None):
                 "status": "candidate",
                 "first_target_r": 2.6,
                 "pivot": 99,
-                "pivot_levels": LEVELS,
+                "signal_evidence": {
+                    "previous": {"close": 98, "RSI_WILDER_14": 58},
+                    "row": {
+                        "open": 98,
+                        "low": 98,
+                        "close": 100.2,
+                        "volume": 160,
+                        "EMA_20": 99.5,
+                        "EMA_50": 98,
+                        "RSI_WILDER_14": 60,
+                        "RSI_SMA_5": 55,
+                        "VOL_SMA_20_PREV": 100,
+                        "NET_VOLUME": 160,
+                        "NET_VOLUME_SUM_5": 210,
+                        **{f"FIB_YEAR_{key}": value for key, value in LEVELS.items()},
+                    },
+                },
             }
         ],
     )
@@ -91,13 +107,14 @@ def test_handoff_opens_qualifying_paper_position_once_and_restores_exits(
             "close": 90,
             "high": 99,
             "volume": 300,
-            "VOL_SMA_20": 100,
+            "VOL_SMA_20_PREV": 100,
+            "EMA_20": 99,
             "RSI_WILDER_14": 40,
         },
         name=pd.Timestamp(NOW).normalize(),
     )
     assert (
-        advance(restarted, "CANDIDATE", prior, candle) == "SELLING_VOLUME_SUPPORT_EXIT"
+        advance(restarted, "CANDIDATE", prior, candle) == "NET_VOLUME_DISTRIBUTION_EXIT"
     )
 
 

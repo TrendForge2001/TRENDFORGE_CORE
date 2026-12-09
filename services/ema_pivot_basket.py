@@ -1,16 +1,14 @@
-"""Daily EMA proximity, momentum and annual pivot strategy screening."""
+"""Daily Net Volume, EMA momentum and yearly Fibonacci basket."""
 
 import hashlib
 from datetime import datetime
 
 import numpy as np
 
-from indicators.ema_pivot import wilder_rsi14
-from indicators.yearly_fibonacci import annual_levels
+from indicators.yearly_fibonacci import annual_levels, attach_levels
 from providers.nse_broad_market_constituents import INDEX_CONFIGS
+from scanner import netvol_ema_rsi_pivot as netvol
 from scanner.portfolio_policy import number
-from scanner.vwma_yearly import stop_conditions
-from services import basket_paper_plan
 from services.streak_scans import FIELDS, IST, _bars, _expected_bar
 
 UNIVERSE = "NIFTY TOTAL MARKET"
@@ -41,98 +39,76 @@ def snapshot(catalog):
 
 
 def evaluate(bars):
-    """Apply the entry filters and retain concrete reasons when a setup waits."""
-    prices = bars["close"]
-    close = float(prices.iat[-1])
     if len(bars) < 50:
         return {"status": "unavailable", "reason": "Fewer than 50 daily candles"}
-    for length in (20, 50):
-        average = float(prices.ewm(span=length, adjust=False).mean().iat[-1])
-        if not average < close <= average * 1.01:
-            return {"status": "ema_filtered"}
-    rsi = float(wilder_rsi14(prices).iat[-1])
-    average_volume = float(bars["volume"].iloc[-20:].mean())
-    volume = float(bars["volume"].iat[-1])
-    rsi_passed = rsi > 50
-    volume_passed = average_volume > 0 and volume > average_volume
+    pivots = annual_levels(bars)
+    frame = attach_levels(netvol.add_indicators(bars), pivots)
+    result = netvol.signal(frame, weekly=False, tick=0.05)
+    values, checks = result["indicators"], result["evidence"]
+    if not checks["native_indicator_warmup"]:
+        return {"status": "unavailable", "reason": "Daily indicator warm-up incomplete"}
+    if not checks["ema_trend_and_extension"]:
+        return {"status": "ema_filtered"}
+    volume, average = values["volume"], values["VOL_SMA_20_PREV"]
+    close = values["close"]
     item = {
         "signal_close": close,
-        "rsi": rsi,
+        "rsi": values["RSI_WILDER_14"],
         "volume": volume,
-        "volume_ma20": average_volume,
-        "volume_multiple": volume / average_volume if average_volume > 0 else None,
-        "rsi_passed": rsi_passed,
-        "volume_passed": volume_passed,
+        "volume_ma20": average,
+        "volume_multiple": volume / average if average > 0 else None,
+        "net_volume": values["NET_VOLUME"],
+        "net_volume_sum_5": values["NET_VOLUME_SUM_5"],
+        "rsi_passed": checks["rsi_momentum"],
+        "volume_passed": checks["buying_volume"],
     }
-    if not (rsi_passed and volume_passed):
+    if not (item["rsi_passed"] and item["volume_passed"]):
         return {**item, "status": "momentum_filtered"}
-    pivots = annual_levels(bars).get(bars.index[-1].year)
-    if not pivots:
+    if not pivots.get(bars.index[-1].year):
         return {
             **item,
             "status": "unavailable",
             "reason": "Prior calendar-year pivot history unavailable",
         }
-    levels = {
-        name: value
-        for name, raw in pivots.items()
-        if (value := number(raw)) is not None and value > 0
+    if result["signal"] != "BUY":
+        return {
+            **item,
+            "status": "wait",
+            "entry": close,
+            "reason": ". ".join(
+                message
+                for key, message in (
+                    (
+                        "yearly_pivot_reclaim",
+                        "No completed bounce or breakout at yearly S1, P or R1",
+                    ),
+                    (
+                        "headroom_to_first_target",
+                        "No valid stop and at least 1.5R to the first yearly target",
+                    ),
+                )
+                if not checks[key]
+            ),
+        }
+    previous = frame.iloc[-2]
+    evidence = {
+        "row": values,
+        "previous": {
+            key: number(previous.get(key)) for key in ("close", "RSI_WILDER_14")
+        },
     }
-    row = dict(bars.iloc[-1])
-    row.update({f"FIB_YEAR_{name}": level for name, level in levels.items()})
-    row.update(RSI_WILDER_14=rsi, VOL_SMA_20=average_volume)
-    anchor_name, anchor = max(
-        ((name, level) for name, level in levels.items() if level < close),
-        key=lambda item: item[1],
-        default=(None, None),
-    )
-    stop = next(
-        (
-            levels.get(name)
-            for name in ("S2", "S3")
-            if levels.get(name) is not None and 0 < levels[name] < close
-        ),
-        None,
-    )
-    r1, r2, r3 = (levels.get(name) for name in ("R1", "R2", "R3"))
-    setup = {
+    plan = result["entry_plan"]
+    return {
         **item,
+        "status": "candidate",
         "entry": close,
-        "pivot": anchor,
-        "pivot_name": anchor_name,
-        "exit": r1,
-        "second_exit": r2,
-        "final_exit": r3,
-        "stop_reference": stop,
+        "pivot": plan["entry_pivot"],
+        "exit": plan["partial_target"] or plan["target2"],
+        "final_exit": plan["target2"],
+        "stop_reference": plan["stoploss"],
+        "first_target_r": plan["reward_risk"],
+        "signal_evidence": evidence,
     }
-    # The basket has its own S1/P entry map, separate from VWMA retest rules.
-    blocked = []
-    try:
-        plan = basket_paper_plan.plan_at_fill({"pivot_levels": levels}, close)
-    except ValueError as exc:
-        plan = None
-        blocked.append(str(exc))
-    if plan:
-        stop = plan["stoploss"]
-        setup.update(
-            pivot=plan["entry_pivot"],
-            pivot_name=plan["entry_pivot_name"],
-            exit=plan["partial_target"] or plan["target2"],
-            second_exit=plan["second_target"],
-            final_exit=plan["target2"],
-            stop_reference=stop,
-            first_target_r=((plan["partial_target"] or plan["target2"]) - close)
-            / plan["risk_per_share"],
-            target_name=plan["partial_target_name"] or plan["final_target_name"],
-            second_target_name=plan["second_target_name"],
-            final_target_name=plan["final_target_name"],
-            stop_reference_name=plan["stop_reference_name"],
-        )
-    if any(stop_conditions(bars.iloc[-2], row, stop).values()):
-        blocked.append("A conditional breakdown is present")
-    if blocked:
-        return {**setup, "status": "wait", "reason": ". ".join(blocked)}
-    return {**setup, "status": "candidate", "pivot_levels": plan["pivot_levels"]}
 
 
 def scan_batch(symbols, technical, quote_getter, *, candle_at, now=None):

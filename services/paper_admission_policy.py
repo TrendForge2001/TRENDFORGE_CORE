@@ -166,16 +166,23 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
         sign * (target - entry) / risk if target is not None and risk > 0 else None
     )
     from services.basket_paper_plan import (
+        OPEN_BANDS_VERSION as BASKET_VERSION,
+    )
+    from services.basket_paper_plan import (
         STRATEGY_ID as BASKET_ID,
     )
     from services.basket_paper_plan import (
-        VERSION as BASKET_VERSION,
+        VERSION as NETVOL_BASKET_VERSION,
     )
 
     equal_basket = (
         plan.get("strategy_id") == BASKET_ID
         and plan.get("policy_version") == BASKET_VERSION
         and plan.get("position_sizing") == "equal_capital"
+    )
+    netvol_basket = (
+        plan.get("strategy_id") == BASKET_ID
+        and plan.get("policy_version") == NETVOL_BASKET_VERSION
     )
     from scanner.approved_strategies import EMA_SWING_PIVOT_VERSION, IDS
 
@@ -189,7 +196,7 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
     if risk <= 0:
         reasons.append("stoploss_invalid")
     elif (
-        not equal_basket
+        not (equal_basket or netvol_basket)
         and reward_risk is not None
         and reward_risk + 1e-6 < policy["minimum_rr"]
     ):
@@ -243,13 +250,13 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
         policy["capital"] * policy["max_capital_per_trade_percent"] / 100,
         allocation if allocation is not None else available,
     )
-    if equal_basket:
+    if equal_basket or netvol_basket:
         budget = min(budget, policy["capital"] * 0.5)
     reference_fill = execution_costs.fill(stop, sign, costs)
     reference_cost = sign * (entry - reference_fill) + execution_costs.fee(
         entry + reference_fill, 1, costs
     )
-    if gemini and plan.get("sizing_distance"):
+    if (gemini or netvol_basket) and plan.get("sizing_distance"):
         reference_cost = max(
             plan["sizing_distance"], sign * (entry - reference_fill)
         ) + execution_costs.fee(entry + reference_fill, 1, costs)

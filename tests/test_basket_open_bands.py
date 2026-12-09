@@ -1,19 +1,8 @@
 """Reproduce the owner's below-S1 and above-R1 screenshots through real fills."""
 
-from types import SimpleNamespace
-
-import pandas as pd
 import pytest
 
-from database.repositories.strategy_runtime_state_repository import (
-    StrategyRuntimeStateRepository,
-)
-from services import basket_paper_handoff as handoff
 from services import basket_paper_plan as rules
-from services import ema_pivot_basket as basket
-from services.ema_pivot_basket import save_batch
-from tests.test_basket_paper_handoff import NOW
-from tests.test_pc_paper_account_policy import book as book
 
 BRITANNIA = dict(
     S3=3794.33, S2=4493.39, S1=4925.27, P=5624.33, R1=6323.39, R2=6755.27, R3=7454.33
@@ -23,81 +12,16 @@ SUNFLAG = dict(
 )
 
 
-@pytest.mark.parametrize(
-    "symbol,price,levels",
-    [("BRITANNIA", 4917, BRITANNIA), ("SUNFLAG", 386.15, SUNFLAG)],
-)
-def test_core_filters_accept_both_screenshot_price_regions(
-    monkeypatch, symbol, price, levels
-):
-    bars = pd.DataFrame(
-        dict(
-            open=price * 0.999,
-            high=price * 1.001,
-            low=price * 0.998,
-            close=price * 0.995,
-            volume=100,
-        ),
-        index=pd.date_range("2026-08-01", periods=100),
+def test_legacy_open_bands_keep_successive_and_single_targets():
+    brit = rules.plan_at_fill(
+        dict(policy_version=rules.OPEN_BANDS_VERSION, pivot_levels=BRITANNIA), 4917
     )
-    bars.loc[bars.index[-1], ["close", "volume"]] = [price, 200]
-    monkeypatch.setattr(basket, "annual_levels", lambda _: {2026: levels})
-    monkeypatch.setattr(
-        basket, "wilder_rsi14", lambda _: pd.Series(55, index=bars.index)
+    sun = rules.plan_at_fill(
+        dict(policy_version=rules.OPEN_BANDS_VERSION, pivot_levels=SUNFLAG), 386.15
     )
-    result = basket.evaluate(bars)
-    assert result["status"] == "candidate", (symbol, result)
-    assert result["exit"] > price and result["stop_reference"] < price
-    if symbol == "BRITANNIA":
-        # The tiny S1 target cannot pay costs; P is the next viable target.
-        assert result["target_name"] == "P"
-        assert result["final_target_name"] == "R1"
-    else:
-        assert result["target_name"] == "R3"
-        assert result["second_exit"] is None
-
-
-def test_both_screenshot_stocks_fill_and_single_r3_exits_all_shares(book, monkeypatch):
-    monkeypatch.setenv("TRENDFORGE_PAPER_BASKET_ENABLED", "true")
-    repo = StrategyRuntimeStateRepository(db=book.db)
-    scope = dict(
-        count=2,
-        candle_at="2026-12-01",
-        paper_requested_at=NOW.isoformat(),
-        basket_policy_version=rules.VERSION,
-    )
-    rows = [
-        dict(
-            symbol=symbol,
-            status="candidate",
-            first_target_r=1,
-            pivot=levels["S2"],
-            pivot_levels=levels,
-        )
-        for symbol, levels in (("BRITANNIA", BRITANNIA), ("SUNFLAG", SUNFLAG))
-    ]
-    save_batch(book.db, {}, "open-bands", scope, 0, rows)
-    prices = {"NSE:BRITANNIA": 4917, "NSE:SUNFLAG": 386.15}
-    quotes = SimpleNamespace(
-        prices_with_failures=lambda instruments, **kwargs: (
-            {
-                name: dict(last_price=prices[name], timestamp=NOW.isoformat())
-                for name in instruments
-            },
-            {},
-        )
-    )
-    handoff.deliver(
-        repo, book.auto, quotes, now=NOW, stopped_at=None, guard=lambda _: True
-    )
-    assert handoff.status(repo, None)["opened_count"] == 2
-    positions = book.paper.runtime.portfolio.positions
-    assert positions["BRITANNIA"].paper_plan["partial_target"] == BRITANNIA["P"]
-    assert positions["SUNFLAG"].paper_plan["partial_target"] is None
-    assert not positions["SUNFLAG"].paper_plan["annual"]
-    book.paper.monitor({"SUNFLAG": 389}, now=NOW)
-    assert "SUNFLAG" not in positions
-    assert "BRITANNIA" in positions
+    assert brit["partial_target"] == BRITANNIA["P"]
+    assert sun["partial_target"] is None
+    assert sun["target2"] == SUNFLAG["R3"]
 
 
 def test_old_v2_positions_keep_original_s1_r1_rules():

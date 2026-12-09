@@ -6,8 +6,9 @@ STRATEGY_ID = "tf_ema20_50_yearly_pivot_basket"
 NAME = "EMA 20/50 · Yearly Fibonacci Basket"
 LEGACY_VERSION = "ema-yearly-pivot-basket-paper-v1"
 S1_VERSION = "ema-yearly-pivot-basket-paper-v2-s1"
-VERSION = "ema-yearly-pivot-basket-paper-v3-open-bands"
-SUPPORTED_VERSIONS = {LEGACY_VERSION, S1_VERSION, VERSION}
+OPEN_BANDS_VERSION = "ema-yearly-pivot-basket-paper-v3-open-bands"
+VERSION = "ema-net-volume-pivot-basket-paper-v4"
+SUPPORTED_VERSIONS = {LEGACY_VERSION, S1_VERSION, OPEN_BANDS_VERSION, VERSION}
 
 
 def legacy_plan_at_fill(source, price):
@@ -115,6 +116,8 @@ def s1_plan_at_fill(source, price):
 
 def plan_at_fill(source, price):
     """Price chooses targets; yearly S1/R1 are never entry eligibility gates."""
+    if source.get("policy_version") == VERSION:
+        return net_volume_plan(source["signal_evidence"], price)
     if source.get("policy_version") in {LEGACY_VERSION, S1_VERSION}:
         return s1_plan_at_fill(source, price)
     from scanner.portfolio_policy import number
@@ -196,7 +199,7 @@ def plan_at_fill(source, price):
     risk = price - stop
     return {
         "strategy_id": STRATEGY_ID,
-        "policy_version": VERSION,
+        "policy_version": OPEN_BANDS_VERSION,
         "entry": price,
         "entry_trigger": price,
         "entry_order_type": "MARKET_QUOTE",
@@ -232,14 +235,47 @@ def plan_at_fill(source, price):
     }
 
 
+def net_volume_plan(evidence, price):
+    from scanner.netvol_ema_rsi_pivot import fill_plan, signal_rows
+
+    row = evidence["row"]
+    result = signal_rows(evidence["previous"], row, weekly=False, tick=0.05)
+    plan = fill_plan(result["entry_plan"], price, row["EMA_20"], weekly=False)
+    if not plan:
+        raise ValueError("Price invalidates the Net Volume pivot or 1.5R entry")
+    partial = plan["partial_target"] is not None
+    return {
+        **plan,
+        "strategy_id": STRATEGY_ID,
+        "policy_version": VERSION,
+        "signal_evidence": evidence,
+        "mode": "swing",
+        "side": "LONG",
+        "direction": 1,
+        "annual": False,
+        "partial_exits": partial,
+        "trailing": False,
+        "partial_taken": False,
+        "last_candle_at": None,
+        "initial_stop": plan["stoploss"],
+        "initial_stoploss": plan["stoploss"],
+        "stop_is_resting_order": True,
+        "capital_fraction_cap": 0.5,
+    }
+
+
 def closed_exit(previous, candle, plan):
+    if plan.get("policy_version") == VERSION:
+        from scanner.netvol_ema_rsi_pivot import distribution_exit
+
+        return "NET_VOLUME_DISTRIBUTION_EXIT" if distribution_exit(candle) else None
     close = candle["close"]
     checks = stop_conditions(previous, candle, plan["stoploss"])
     if checks["rsi_below_30_and_gap_down"]:
         return "RSI_GAP_CLOSE_CONFIRMED_EXIT"
     if checks["selling_volume_and_close_below_support"]:
         return "SELLING_VOLUME_SUPPORT_EXIT"
-    if plan.get("policy_version") == VERSION and plan["partial_taken"]:
+    if plan.get("policy_version") == OPEN_BANDS_VERSION and plan["partial_taken"]:
         if candle["high"] >= plan["second_target"] and not (
             close > plan["second_target"] and participation(candle)
         ):
