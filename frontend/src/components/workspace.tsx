@@ -267,6 +267,7 @@ function Launcher({
             <label>
               Big Shark stock selector
               <select
+                aria-describedby="scan-institutional-filter-help"
                 value={institutionalSignal}
                 onChange={(event) => setInstitutionalSignal(event.target.value)}
               >
@@ -277,11 +278,11 @@ function Launcher({
                 <option value="NO_DATA">No data</option>
               </select>
             </label>
-            {institutionalSignal && (
-              <p className="subtle">
-                Uses the current institutional snapshot for universe selection.
-              </p>
-            )}
+            <p id="scan-institutional-filter-help" className="subtle">
+              Big Shark filters the stock list using the latest institutional
+              snapshot before the technical scan starts. Select All stocks to
+              run the technical strategy across the entire selected list.
+            </p>
             {canBatch && (
               <label className="switch-label">
                 <input
