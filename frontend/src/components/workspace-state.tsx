@@ -336,7 +336,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       symbols = symbols.filter((symbol) => matching.has(symbol));
     }
     if (!symbols.length)
-      throw new Error("No stocks match the selected list and filters.");
+      throw new Error(
+        institutional_signal
+          ? "The Big Shark filter found no matching stocks, so the technical scan did not start. Select All stocks to scan the full list."
+          : "The selected stock list contains no available symbols.",
+      );
     const job = await read<
       Pick<BatchSummary, "batch_id" | "status" | "created_at">
     >(`reports/${kind}`, {
