@@ -184,6 +184,11 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
         plan.get("strategy_id") == BASKET_ID
         and plan.get("policy_version") == NETVOL_BASKET_VERSION
     )
+    if netvol_basket:
+        from scanner.netvol_ema_rsi_pivot import MIN_PAPER_ENTRY
+
+        if entry < MIN_PAPER_ENTRY:
+            reasons.append("entry_below_100_inr")
     from scanner.approved_strategies import EMA_SWING_PIVOT_VERSION, IDS
 
     if (

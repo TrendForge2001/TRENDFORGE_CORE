@@ -30,7 +30,7 @@ def prepare_execution(frame, *, weekly, now):
 
 
 class NetVolumePivotBacktestEngine(VwmaYearlyBacktestEngine):
-    VERSION = "net-volume-pivot-backtest-v1"
+    VERSION = "net-volume-pivot-backtest-v2"
     net_volume = True
 
     def validate(self, strategy_id, mode, interval, frames):
@@ -77,4 +77,5 @@ class NetVolumePivotBacktestEngine(VwmaYearlyBacktestEngine):
         )
         if plan:
             plan["second_target"] = plan["target2"]
+            plan["post_partial_stop"] = fill * rules.PARTIAL_STOP_MULTIPLIER
         return plan

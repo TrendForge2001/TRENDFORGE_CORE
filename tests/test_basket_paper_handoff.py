@@ -70,6 +70,7 @@ def test_handoff_opens_qualifying_paper_position_once_and_restores_exits(
     book, monkeypatch
 ):
     monkeypatch.setenv("TRENDFORGE_PAPER_BASKET_ENABLED", "true")
+    monkeypatch.setattr(basket_paper_handoff, "nifty_regime_blocker", lambda *_: None)
     repo = StrategyRuntimeStateRepository(db=book.db)
     queue(book)
     assert basket_paper_handoff.status(repo, None)["candidate_count"] == 1
@@ -86,6 +87,7 @@ def test_handoff_opens_qualifying_paper_position_once_and_restores_exits(
             now=NOW,
             stopped_at=None,
             guard=lambda _: True,
+            scanner=None,
         )
     result = basket_paper_handoff.status(repo, None)
     assert result["status"] == "executed", result
@@ -100,6 +102,7 @@ def test_handoff_opens_qualifying_paper_position_once_and_restores_exits(
     position = restarted.portfolio.positions["CANDIDATE"]
     assert position.strategy_id == basket_paper_plan.STRATEGY_ID
     assert position.paper_plan["partial_taken"]
+    assert position.stoploss == pytest.approx(position.average_price * 1.003)
     prior = pd.Series({"close": 100})
     candle = pd.Series(
         {
@@ -174,10 +177,19 @@ def test_opt_in_is_stored_by_the_private_scan_endpoint(book, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "state", ["scan_only", "expired", "cancelled", "invalid_price", "unavailable_quote"]
+    "state",
+    [
+        "scan_only",
+        "expired",
+        "cancelled",
+        "invalid_price",
+        "unavailable_quote",
+        "cheap",
+    ],
 )
 def test_paper_handoff_rejects_non_executable_scans(book, monkeypatch, state):
     monkeypatch.setenv("TRENDFORGE_PAPER_BASKET_ENABLED", "true")
+    monkeypatch.setattr(basket_paper_handoff, "nifty_regime_blocker", lambda *_: None)
     repo = StrategyRuntimeStateRepository(db=book.db)
     queue(
         book,
@@ -186,10 +198,15 @@ def test_paper_handoff_rejects_non_executable_scans(book, monkeypatch, state):
     )
 
     def get_quotes(symbols, *, now):
-        assert state in {"invalid_price", "unavailable_quote"}
+        assert state in {"invalid_price", "unavailable_quote", "cheap"}
         return (
-            {symbols[0]: {"last_price": 136, "timestamp": now.isoformat()}}
-            if state == "invalid_price"
+            {
+                symbols[0]: {
+                    "last_price": 136 if state == "invalid_price" else 99.95,
+                    "timestamp": now.isoformat(),
+                }
+            }
+            if state != "unavailable_quote"
             else {},
             {},
         )
@@ -202,6 +219,7 @@ def test_paper_handoff_rejects_non_executable_scans(book, monkeypatch, state):
         now=NOW,
         stopped_at=stop,
         guard=lambda _: True,
+        scanner=None,
     )
     assert book.repository.count() == 0
     outcome = basket_paper_handoff.status(repo, stop)
@@ -213,5 +231,33 @@ def test_paper_handoff_rejects_non_executable_scans(book, monkeypatch, state):
             "cancelled": "cancelled",
             "invalid_price": "no_entries",
             "unavailable_quote": "no_entries",
+            "cheap": "no_entries",
         }[state]
     )
+
+    if state == "cheap":
+        assert outcome["rejections"][0]["reasons"] == ["entry_below_100_inr"]
+
+
+@pytest.mark.parametrize(
+    ("close", "rsi", "fresh", "reason"),
+    [
+        (101, 49, True, None),
+        (100, 49, True, "nifty_50_below_or_at_ema50"),
+        (101, 48, True, "nifty_50_rsi_not_above_48"),
+        (101, 49, False, "nifty_50_completed_candles_unavailable"),
+    ],
+)
+def test_basket_requires_current_nifty_regime(monkeypatch, close, rsi, fresh, reason):
+    end = _expected_bar(NOW, "1d") - pd.Timedelta(days=int(not fresh))
+    bars = pd.DataFrame(index=pd.date_range(end=end, periods=50))
+    monkeypatch.setattr(basket_paper_handoff, "_bars", lambda *_: bars)
+    monkeypatch.setattr(
+        basket_paper_handoff,
+        "add_indicators",
+        lambda _: pd.DataFrame([{"close": close, "EMA_50": 100, "RSI_WILDER_14": rsi}]),
+    )
+    scanner = SimpleNamespace(
+        market_data=SimpleNamespace(candles=lambda *a, **kw: bars)
+    )
+    assert basket_paper_handoff.nifty_regime_blocker(scanner, NOW) == reason

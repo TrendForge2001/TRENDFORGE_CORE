@@ -7,8 +7,15 @@ NAME = "EMA 20/50 · Yearly Fibonacci Basket"
 LEGACY_VERSION = "ema-yearly-pivot-basket-paper-v1"
 S1_VERSION = "ema-yearly-pivot-basket-paper-v2-s1"
 OPEN_BANDS_VERSION = "ema-yearly-pivot-basket-paper-v3-open-bands"
-VERSION = "ema-net-volume-pivot-basket-paper-v4"
-SUPPORTED_VERSIONS = {LEGACY_VERSION, S1_VERSION, OPEN_BANDS_VERSION, VERSION}
+NET_VOLUME_V4 = "ema-net-volume-pivot-basket-paper-v4"
+VERSION = "ema-net-volume-pivot-basket-paper-v5"
+NET_VOLUME_VERSIONS = {NET_VOLUME_V4, VERSION}
+SUPPORTED_VERSIONS = {
+    LEGACY_VERSION,
+    S1_VERSION,
+    OPEN_BANDS_VERSION,
+    *NET_VOLUME_VERSIONS,
+}
 
 
 def legacy_plan_at_fill(source, price):
@@ -116,8 +123,10 @@ def s1_plan_at_fill(source, price):
 
 def plan_at_fill(source, price):
     """Price chooses targets; yearly S1/R1 are never entry eligibility gates."""
-    if source.get("policy_version") == VERSION:
-        return net_volume_plan(source["signal_evidence"], price)
+    if source.get("policy_version") in NET_VOLUME_VERSIONS:
+        return net_volume_plan(
+            source["signal_evidence"], price, source["policy_version"]
+        )
     if source.get("policy_version") in {LEGACY_VERSION, S1_VERSION}:
         return s1_plan_at_fill(source, price)
     from scanner.portfolio_policy import number
@@ -235,8 +244,12 @@ def plan_at_fill(source, price):
     }
 
 
-def net_volume_plan(evidence, price):
-    from scanner.netvol_ema_rsi_pivot import fill_plan, signal_rows
+def net_volume_plan(evidence, price, version):
+    from scanner.netvol_ema_rsi_pivot import (
+        PARTIAL_STOP_MULTIPLIER,
+        fill_plan,
+        signal_rows,
+    )
 
     row = evidence["row"]
     result = signal_rows(evidence["previous"], row, weekly=False, tick=0.05)
@@ -247,7 +260,10 @@ def net_volume_plan(evidence, price):
     return {
         **plan,
         "strategy_id": STRATEGY_ID,
-        "policy_version": VERSION,
+        "policy_version": version,
+        "post_partial_stop": price * PARTIAL_STOP_MULTIPLIER
+        if partial and version == VERSION
+        else None,
         "signal_evidence": evidence,
         "mode": "swing",
         "side": "LONG",
@@ -265,7 +281,7 @@ def net_volume_plan(evidence, price):
 
 
 def closed_exit(previous, candle, plan):
-    if plan.get("policy_version") == VERSION:
+    if plan.get("policy_version") in NET_VOLUME_VERSIONS:
         from scanner.netvol_ema_rsi_pivot import distribution_exit
 
         return "NET_VOLUME_DISTRIBUTION_EXIT" if distribution_exit(candle) else None

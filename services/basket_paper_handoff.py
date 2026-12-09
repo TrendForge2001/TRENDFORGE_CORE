@@ -4,10 +4,12 @@ import os
 from datetime import datetime
 
 from providers.kite_scan_pacing import paced_kite_scan
+from scanner.netvol_ema_rsi_pivot import MIN_PAPER_ENTRY, add_indicators
+from scanner.portfolio_policy import number
 from services import basket_paper_plan
 from services.ema_pivot_basket import saved_basket
 from services.paper_research_policy import MINIMUM_COVERAGE
-from services.streak_scans import _expected_bar
+from services.streak_scans import _bars, _expected_bar
 
 RECEIPT = "paper.basket:"
 
@@ -40,7 +42,31 @@ def status(repository, stopped_at):
     }
 
 
-def deliver(repository, auto_entry, quotes, *, now, stopped_at, guard):
+def nifty_regime_blocker(scanner, now):
+    try:
+        with paced_kite_scan():
+            frame = scanner.market_data.candles(
+                "NIFTY 50", period="420d", interval="1d"
+            )
+        bars = _bars(scanner, frame, "1d", now)
+        if len(bars) < 50 or bars.index[-1] != _expected_bar(now, "1d"):
+            return "nifty_50_completed_candles_unavailable"
+        last = add_indicators(bars).iloc[-1]
+        close, ema, rsi = (
+            number(last.get(key)) for key in ("close", "EMA_50", "RSI_WILDER_14")
+        )
+        if None in (close, ema, rsi) or min(close, ema) <= 0:
+            return "nifty_50_completed_candles_unavailable"
+    except (RuntimeError, ValueError, TypeError, KeyError, AttributeError, OSError):
+        return "nifty_50_completed_candles_unavailable"
+    if close <= ema:
+        return "nifty_50_below_or_at_ema50"
+    if rsi <= 48:
+        return "nifty_50_rsi_not_above_48"
+    return None
+
+
+def deliver(repository, auto_entry, quotes, *, now, stopped_at, guard, scanner):
     run = pending(repository)
     if not run:
         return
@@ -66,6 +92,11 @@ def deliver(repository, auto_entry, quotes, *, now, stopped_at, guard):
         repository.claim_state(key, "basket_paper_receipt", {"status": blocked})
         return
 
+    blocked = nifty_regime_blocker(scanner, now)
+    if blocked:
+        repository.claim_state(key, "basket_paper_receipt", {"status": blocked})
+        return
+
     candidates = sorted(
         run["rows"], key=lambda row: (-row["first_target_r"], row["symbol"])
     )
@@ -79,6 +110,11 @@ def deliver(repository, auto_entry, quotes, *, now, stopped_at, guard):
         if quote is None:
             skipped.append(
                 {"symbol": row["symbol"], "reasons": ["fresh_kite_quote_unavailable"]}
+            )
+            continue
+        if quote["last_price"] < MIN_PAPER_ENTRY:
+            skipped.append(
+                {"symbol": row["symbol"], "reasons": ["entry_below_100_inr"]}
             )
             continue
         try:

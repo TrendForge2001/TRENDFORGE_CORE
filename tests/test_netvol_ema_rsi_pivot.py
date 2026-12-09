@@ -41,6 +41,10 @@ def test_scanner_routes_and_yearly_targets():
     plan = strategy.signal(frame, weekly=True, tick=0.05)["entry_plan"]
     assert plan["target2"] == 140
     assert plan["partial_target"] is None
+    assert plan["stoploss"] == 105
+    assert not strategy.fill_plan({**plan, "stoploss": 108}, 112, 108, weekly=True)
+    assert not strategy.fill_plan(plan, 114, 108, weekly=True)
+    assert strategy.fill_plan(plan, 112, 108, weekly=True)["sizing_distance"] == 7
     frame.loc[1, ["close", "low", "NET_VOLUME"]] = [105, 104, -160]
     assert strategy.signal(frame, weekly=True, tick=0.05)["signal"] == "EXIT"
     frame.loc[1, "NET_VOLUME"] = -120
@@ -48,7 +52,7 @@ def test_scanner_routes_and_yearly_targets():
 
 
 @pytest.mark.parametrize(("mode", "interval"), [("swing", "1d"), ("positional", "1wk")])
-def test_backtest_uses_next_observed_open_and_books_half_then_final(mode, interval):
+def test_backtest_uses_next_observed_open_and_raises_stop_after_half(mode, interval):
     from backtest.netvol_pivot_engine import NetVolumePivotBacktestEngine
 
     days = pd.to_datetime(["2026-12-03", "2026-12-04", "2026-12-07", "2026-12-08"])
@@ -94,7 +98,9 @@ def test_backtest_uses_next_observed_open_and_books_half_then_final(mode, interv
     trade = result["trades"][0]
     assert trade["entry_at"].startswith("2026-12-07")
     assert trade["entry_price"] == 112
-    assert [leg["exit_price"] for leg in trade["exit_legs"]] == [125, 140]
+    assert [leg["exit_price"] for leg in trade["exit_legs"]] == pytest.approx(
+        [125, 112 * 1.003]
+    )
     assert trade["exit_legs"][0]["quantity"] == trade["quantity"] // 2
     assert trade["planned_initial_risk"] <= 500
 

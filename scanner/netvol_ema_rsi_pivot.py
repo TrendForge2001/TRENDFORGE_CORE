@@ -5,6 +5,9 @@ from indicators.yearly_fibonacci import annual_levels, attach_levels
 from scanner.portfolio_policy import number
 from scanner.weekly_floor import daily_history, local_now
 
+MIN_PAPER_ENTRY = 100.0
+PARTIAL_STOP_MULTIPLIER = 1.003
+
 STRATEGY_ID = "tf_netvol_ema_rsi_pivot"
 INDICATORS = (
     "EMA_20",
@@ -95,6 +98,13 @@ def signal_rows(previous, row, *, weekly, tick):
         if level is not None and 0 < level < close
     ]
     stop = tick_price(max(supports) - tick, tick, False) if supports else None
+    if weekly:
+        low = values["low"]
+        stop = (
+            tick_price(min(low - 0.05, slow), tick, False)
+            if low is not None and slow is not None
+            else None
+        )
     risk = close - stop if stop is not None and 0 < stop < close else None
     room = (targets[0] - close) / risk if targets and risk else None
     checks = {
@@ -180,11 +190,13 @@ def fill_plan(plan, fill, fast, *, weekly):
     risk = fill - plan["stoploss"]
     if risk <= 0 or (first - fill) / risk < 1.5:
         return {}
+    if weekly and not (0.93 * fill - 1e-8 <= plan["stoploss"] <= 0.96 * fill + 1e-8):
+        return {}
     return {
         **plan,
         "entry": fill,
         "risk_per_share": risk,
-        "sizing_distance": max(risk, fill * 0.035),
+        "sizing_distance": risk if weekly else max(risk, fill * 0.035),
         "reward_risk": (first - fill) / risk,
         "risk_reward": f"1:{(first - fill) / risk:.2f}",
     }

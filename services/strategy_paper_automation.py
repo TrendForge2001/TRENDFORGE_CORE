@@ -1023,6 +1023,7 @@ class StrategyPaperAutomation:
                 now=self._now(),
                 stopped_at=stopped_at,
                 guard=guard,
+                scanner=self.scanner,
             )
 
     async def _trigger_loop(self):

@@ -571,6 +571,8 @@ class PaperTradingRuntime:
                     )
                     if plan.get("move_stop_to_breakeven"):
                         next_stop = max(position.stoploss, position.average_price)
+                    if plan.get("post_partial_stop") is not None:
+                        next_stop = max(next_stop, plan["post_partial_stop"])
                     next_plan["stoploss"] = next_stop
                     leg = self.trades.partial_close(
                         self._trade_ids[symbol],
