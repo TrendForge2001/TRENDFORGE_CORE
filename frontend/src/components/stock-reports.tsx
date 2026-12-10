@@ -1,5 +1,6 @@
 "use client";
 
+import { netVolume } from "@/lib/net-volume";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
@@ -456,7 +457,7 @@ function PriceParticipation({ candles }: { candles: Candle[] }) {
     return candles.flatMap((candle) => {
       const value =
         metric === "volume"
-          ? number(candle.volume)
+          ? netVolume(candle)
           : (candle.close / baseline - 1) * 100;
       return value === undefined ? [] : [{ date: candle.date, value }];
     });
@@ -464,11 +465,11 @@ function PriceParticipation({ candles }: { candles: Candle[] }) {
   return (
     <section className="panel stock-section">
       <div className="section-line stock-section-heading">
-        <h2>Price &amp; volume history</h2>
+        <h2>Price &amp; Net Volume history</h2>
         <div
           className="chart-sizes"
           role="group"
-          aria-label="Price and volume view"
+          aria-label="Price and Net Volume view"
         >
           <button
             type="button"
@@ -482,10 +483,11 @@ function PriceParticipation({ candles }: { candles: Candle[] }) {
             aria-pressed={metric === "volume"}
             onClick={() => setMetric("volume")}
           >
-            Past volume
+            Net Volume
           </button>
         </div>
       </div>
+      <p className="muted">Net Volume = +volume on up candles, −volume on down candles, 0 on dojis. Candle-based, not order-flow delta.</p>
       {points.length ? (
         <ReportHistoryChart
           values={points}
@@ -493,16 +495,16 @@ function PriceParticipation({ candles }: { candles: Candle[] }) {
           unit={metric === "volume" ? "shares" : "%"}
           label={
             metric === "volume"
-              ? "Shares traded by date"
+              ? "Net Volume by date: positive on up candles, negative on down candles, zero on dojis"
               : "% return from the first completed close"
           }
         />
       ) : (
         <p className="muted">No historical values are available.</p>
       )}
-      {!!points.length && <details><summary>Price and volume data table</summary>
-        <div className="table-scroll"><table aria-label="Price and volume history">
-          <thead><tr><th>Date</th><th>{metric === "volume" ? "Volume (shares)" : "Return (%)"}</th></tr></thead>
+      {!!points.length && <details><summary>Price and Net Volume data table</summary>
+        <div className="table-scroll"><table aria-label="Price and Net Volume history">
+          <thead><tr><th>Date</th><th>{metric === "volume" ? "Net Volume (shares)" : "Return (%)"}</th></tr></thead>
           <tbody>{points.map(point => <tr key={point.date}><th scope="row">{point.date}</th><td>{fmt(point.value)}</td></tr>)}</tbody>
         </table></div>
       </details>}

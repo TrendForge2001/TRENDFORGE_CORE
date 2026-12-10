@@ -377,11 +377,13 @@ def render_stock_report_workspace(client, *, key="stock_report"):
         ):
             view = st.segmented_control(
                 "Past price & volume",
-                ["Past returns", "Past volume"],
+                ["Past returns", "Net Volume"],
                 default="Past returns",
                 key=key + "_participation",
             )
-            charts.price(report, view="Volume" if view == "Past volume" else "Returns")
+            charts.price(
+                report, view="Net Volume" if view == "Net Volume" else "Returns"
+            )
         with st.expander("Institutional rating & data coverage"):
             rating = report.get("rating") or {}
             st.write(

@@ -17,6 +17,7 @@ import {
   type Time,
   type UTCTimestamp,
 } from "lightweight-charts";
+import { netVolume } from "@/lib/net-volume";
 import type { Candle, Point } from "@/lib/model";
 
 export type Level = {
@@ -136,7 +137,9 @@ export function PriceChart({
       candles.map(({ date, ...candle }) => ({ ...candle, time: time(date) })),
     );
     const volume = chart.addSeries(HistogramSeries, {
-      priceScaleId: "",
+      priceScaleId: "net-volume",
+      title: "Net Volume",
+      base: 0,
       priceFormat: { type: "volume" },
       priceLineVisible: false,
       lastValueVisible: false,
@@ -144,15 +147,16 @@ export function PriceChart({
     volume
       .priceScale()
       .applyOptions({ scaleMargins: { top: 0.83, bottom: 0 } });
+    volume.createPriceLine({ price: 0, color: "#9996a9", lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: false, title: "Net Volume zero" });
     volume.setData(
       candles.flatMap((c) =>
-        c.volume == null
+        netVolume(c) === undefined
           ? []
           : [
               {
                 time: time(c.date),
-                value: c.volume,
-                color: c.close >= c.open ? "#35d2a543" : "#f3768243",
+                value: netVolume(c)!,
+                color: c.close > c.open ? "#35d2a5" : c.close < c.open ? "#f37682" : "#9996a9",
               },
             ],
       ),
@@ -277,12 +281,15 @@ export function PriceChart({
     };
   }, [candles, levels, visible, markers, interval, range, zoom]);
   return (
+    <div>
+    <p className="muted">Net Volume · +up candles / −down candles / 0 dojis (shares)</p>
     <div
       ref={root}
       className="price-chart"
-      aria-label="Interactive candlestick chart with trade levels and volume"
+      aria-label="Interactive candlestick chart with trade levels and Net Volume: positive on up candles, negative on down candles, zero on dojis"
       role="img"
     />
+    </div>
   );
 }
 
@@ -320,7 +327,7 @@ export function ReportHistoryChart({
         .setData(
           data.map((point) => ({
             ...point,
-            color: point.value < 0 ? palette.red : palette.blue,
+            color: point.value < 0 ? palette.red : point.value > 0 ? palette.green : "#9996a9",
           })),
         );
     } else {

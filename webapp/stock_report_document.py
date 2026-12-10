@@ -5,6 +5,7 @@ import math
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from indicators.net_volume import signed_net_volume
 from services.stock_report_service import finite, safe_url
 
 PALETTE = ("#5741ff", "#ff9e20", "#ff516f", "#bc42d7", "#46caa7", "#79b3ff")
@@ -527,10 +528,15 @@ def price_chart(report, count=126, *, view="Price"):
     rows = report.get("candles", [])[-count:]
     if len(rows) < 2:
         return empty("Completed candle history is unavailable.")
+    net_view = view in {"Volume", "Net Volume"}
+    if net_view:
+        rows = [row for row in rows if signed_net_volume(row) is not None]
+        if len(rows) < 2:
+            return empty("Net Volume history is unavailable.")
     close = [row["close"] for row in rows]
     values = (
-        [row["volume"] for row in rows]
-        if view == "Volume"
+        [signed_net_volume(row) for row in rows]
+        if net_view
         else [(v / close[0] - 1) * 100 for v in close]
         if view == "Returns"
         else close
@@ -558,9 +564,9 @@ def price_chart(report, count=126, *, view="Price"):
     )
     available = [v for _, v, _ in levels if v is not None]
     low = (
-        min([0, *values]) if view in {"Volume", "Returns"} else min(values + available)
+        min([0, *values]) if net_view or view == "Returns" else min(values + available)
     )
-    high = max(values + available)
+    high = max([0, *values]) if net_view else max(values + available)
     span = high - low or max(abs(high), 1) * 0.05
     low -= span * 0.08
     high += span * 0.14
@@ -573,11 +579,7 @@ def price_chart(report, count=126, *, view="Price"):
         for i, v in enumerate(values)
     )
     color = (
-        "#a48cff"
-        if view == "Volume"
-        else "#3dd773"
-        if values[-1] >= values[0]
-        else "#ff657a"
+        "#a48cff" if net_view else "#3dd773" if values[-1] >= values[0] else "#ff657a"
     )
     lines = "".join(
         (
@@ -592,22 +594,37 @@ def price_chart(report, count=126, *, view="Price"):
         if v is not None
     )
     units = (
-        "Shares traded"
-        if view == "Volume"
+        "Net Volume (shares): +up candles, −down candles, 0 dojis"
+        if net_view
         else "Return (%) from first displayed close"
         if view == "Returns"
         else "Daily close (₹)"
     )
+    plot = (
+        '<polyline points="'
+        + points
+        + '" fill="none" stroke="'
+        + color
+        + '" stroke-width="2.8"/>'
+    )
+    if net_view:
+        zero_y = f"{y(0):.2f}"
+        plot = f'<line x1="30" x2="650" y1="{zero_y}" y2="{zero_y}" stroke="#9996a9"/>'
+        plot += "".join(
+            f'<rect x="{30 + i * 620 / (len(values) - 1) - 2:.2f}" '
+            f'y="{min(y(v), y(0)):.2f}" width="4" '
+            f'height="{max(abs(y(v) - y(0)), 0.5):.2f}" '
+            f'fill="{"#35d2a5" if v > 0 else "#f37682" if v < 0 else "#9996a9"}">'
+            f"<title>{esc(rows[i]['date'])}: {v:,.0f}</title></rect>"
+            for i, v in enumerate(values)
+        )
     return (
         '<svg class="tf-r-svg" viewBox="0 0 680 300" role="img" aria-label="'
         + esc(units)
         + '"><title>'
         + esc(units)
-        + '</title><polyline points="'
-        + points
-        + '" fill="none" stroke="'
-        + color
-        + '" stroke-width="2.8"/>'
+        + "</title>"
+        + plot
         + lines
         + '<text x="30" y="286" fill="#9996a9" font-size="11">'
         + esc(rows[0]["date"])
@@ -949,7 +966,9 @@ def document(report):
         + card(
             "Financials · Yearly revenue", financial_chart(company) + source(company)
         )
-        + card("Price & Volume · Shares traded", price_chart(report, view="Volume"))
+        + card(
+            "Net Volume · Candle-signed shares", price_chart(report, view="Net Volume")
+        )
         + card(
             "Evaluation health & reasons",
             bullets(

@@ -4,6 +4,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
+from indicators.net_volume import signed_net_volume
 from webapp.stock_report_document import PALETTE, esc, money
 
 
@@ -13,8 +14,9 @@ def price(report, *, count=126, view="Price"):
         st.info("Completed daily candle history is unavailable.")
         return
     frame = pd.DataFrame(rows)
-    if view == "Volume":
-        field, title, color = "volume", "Shares traded", "#a48cff"
+    if view in {"Volume", "Net Volume"}:
+        frame["net_volume"] = [signed_net_volume(row) for row in rows]
+        field, title, color = "net_volume", "Net Volume (shares)", "#35d2a5"
     elif view == "Returns":
         frame["price_return"] = (frame.close / frame.close.iloc[0] - 1) * 100
         field, title, color = "price_return", "Price return (%)", "#a48cff"
@@ -36,7 +38,20 @@ def price(report, *, count=126, view="Price"):
             ],
         )
     )
-    layers = [base]
+    if view in {"Volume", "Net Volume"}:
+        base = base.mark_bar().encode(
+            color=alt.condition(
+                alt.datum.net_volume < 0, alt.value("#f37682"), alt.value("#35d2a5")
+            )
+        )
+        layers = [
+            base,
+            alt.Chart(pd.DataFrame({"zero": [0]}))
+            .mark_rule(color="#9996a9")
+            .encode(y="zero:Q"),
+        ]
+    else:
+        layers = [base]
     if view == "Price":
         from services.conditional_stock_plan import display_plan
 
