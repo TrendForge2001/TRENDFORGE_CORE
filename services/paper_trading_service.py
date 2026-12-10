@@ -222,6 +222,7 @@ class PaperTradingService:
             if risk <= 0 or reward / risk < checker.minimum_rr:
                 raise ValueError("PC paper entry has invalid stop or reward/risk")
         allowed_quantity, _, _ = checker._quantity(price, stop)
+        from services.basket_paper_plan import FIXED_ALLOCATION
         from services.basket_paper_plan import STRATEGY_IDS as basket_ids
         from services.basket_paper_plan import VERSION as basket_version
 
@@ -236,9 +237,12 @@ class PaperTradingService:
 
             fees = economics(plan, price)["entry_fee_per_share"]
             allowed_quantity = math.floor(
-                checker.capital
-                * min(50, checker.max_capital_per_trade_percent)
-                / 100
+                min(
+                    FIXED_ALLOCATION,
+                    checker.capital
+                    * min(50, checker.max_capital_per_trade_percent)
+                    / 100,
+                )
                 / (price + fees)
             )
         if quantity > allowed_quantity:
@@ -294,7 +298,7 @@ class PaperTradingService:
         exit_strategy_score: float | None = None,
         now: datetime | None = None,
     ) -> dict[str, Any]:
-        """Close an existing simulated position on its own strategy exit.
+        """Close a simulated position on a strategy exit or an owner manual exit.
 
         Closing is always allowed even when new paper entries are disabled or
         the kill switch is active. This method never calls a broker endpoint.

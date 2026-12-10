@@ -257,6 +257,12 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
     )
     if equal_basket or netvol_basket:
         budget = min(budget, policy["capital"] * 0.5)
+    if netvol_basket:
+        from services.basket_paper_plan import FIXED_ALLOCATION
+
+        if budget + 1e-6 < FIXED_ALLOCATION:
+            reasons.append("insufficient_capital_for_fixed_allocation")
+        budget = min(budget, FIXED_ALLOCATION)
     reference_fill = execution_costs.fill(stop, sign, costs)
     reference_cost = sign * (entry - reference_fill) + execution_costs.fee(
         entry + reference_fill, 1, costs
@@ -282,7 +288,7 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
         if entry > 0 and reference_cost > 0
         else 0
     )
-    if equal_basket and entry > 0 and reference_cost > 0:
+    if (equal_basket or netvol_basket) and entry > 0 and reference_cost > 0:
         quantity = max(
             0, math.floor(budget / (entry + execution_costs.fee(entry, 1, costs)))
         )
@@ -315,6 +321,8 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
         "quantity": quantity,
         "reward_risk": reward_risk,
         "risk_budget": risk_budget,
+        "risk_sizing_applied": not (equal_basket or netvol_basket),
+        "allocation_budget": budget,
         "remaining_entry_capital": available,
         "policy_hash": fingerprint(policy),
         "planned_initial_risk": quantity * reference_cost + fixed_risk_cost,

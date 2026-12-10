@@ -1,5 +1,7 @@
 """Deliver a completed, opted-in basket once to the shared paper account."""
 
+import hashlib
+import json
 import os
 from datetime import datetime
 
@@ -79,7 +81,27 @@ def deliver(repository, auto_entry, quotes, *, now, stopped_at, guard, scanner):
     if stopped_at and datetime.fromisoformat(scope["paper_requested_at"]) <= stopped_at:
         return
     key = RECEIPT + run["id"]
-    if repository.load_state(key):
+    previous = (repository.load_state(key) or {}).get("payload", {})
+    if previous and previous.get("status") not in {
+        "executed",
+        "no_entries",
+        "processing",
+    }:
+        return
+    if auto_entry.account_entry_limits(now)["reasons"]:
+        return
+    snapshot = auto_entry.paper_service.runtime.snapshot()
+    turnover = {
+        "entries": auto_entry._repository().entries_for_date(now.date().isoformat()),
+        "positions": sorted(
+            (row["symbol"], row["quantity"]) for row in snapshot["positions"]
+        ),
+    }
+    turn = hashlib.sha256(json.dumps(turnover, sort_keys=True).encode()).hexdigest()[
+        :16
+    ]
+    attempt_key = key + ":turn:" + turn
+    if repository.load_state(attempt_key):
         return
     session = _expected_bar(now, "1d").date().isoformat()
     blocked = (
@@ -103,9 +125,13 @@ def deliver(repository, auto_entry, quotes, *, now, stopped_at, guard, scanner):
         repository.claim_state(key, "basket_paper_receipt", {"status": blocked})
         return
 
+    already_opened = set(previous.get("opened_symbols", []))
     candidates = sorted(
-        run["rows"], key=lambda row: (-row["first_target_r"], row["symbol"])
+        [row for row in run["rows"] if row["symbol"] not in already_opened],
+        key=lambda row: (-row["first_target_r"], row["symbol"]),
     )
+    if not candidates:
+        return
     instruments = ["NSE:" + row["symbol"] for row in candidates]
     with paced_kite_scan():
         fresh, _ = quotes.prices_with_failures(instruments, now=now)
@@ -163,12 +189,12 @@ def deliver(repository, auto_entry, quotes, *, now, stopped_at, guard, scanner):
             }
         )
     if not guard(None) or not repository.claim_state(
-        key, "basket_paper_receipt", {"status": "claimed"}
+        attempt_key, "basket_paper_receipt", {"status": "claimed"}
     ):
         return
     result = auto_entry.process_scan(
         {"outcome": "completed", "execution_top_picks": eligible},
-        run_id=run["id"],
+        run_id=run["id"] + ":turn:" + turn,
         execute_requested=True,
         now=now,
         admission_guard=guard,
@@ -179,12 +205,23 @@ def deliver(repository, auto_entry, quotes, *, now, stopped_at, guard, scanner):
         if not item["approved"]
     ]
     repository.save_state(
+        attempt_key, "basket_paper_receipt", {"status": result["status"]}
+    )
+    all_opened = list(
+        dict.fromkeys(
+            [
+                *previous.get("opened_symbols", []),
+                *[item["symbol"] for item in result["opened"]],
+            ]
+        )
+    )
+    repository.save_state(
         key,
         "basket_paper_receipt",
         {
             "status": result["status"],
-            "opened_count": len(result["opened"]),
-            "opened_symbols": [item["symbol"] for item in result["opened"]],
+            "opened_count": len(all_opened),
+            "opened_symbols": all_opened,
             "rejections": [*skipped, *rejected],
         },
     )

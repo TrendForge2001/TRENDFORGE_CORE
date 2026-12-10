@@ -149,7 +149,11 @@ class PaperTradingRuntime:
 
         if (
             staged
-            and (not is_approved(staged) or staged["annual"] or staged.get("partial_exits"))
+            and (
+                not is_approved(staged)
+                or staged["annual"]
+                or staged.get("partial_exits")
+            )
             and quantity < 2
             and (not getattr(order, "restoring", False) or not staged["partial_taken"])
         ):
@@ -163,7 +167,12 @@ class PaperTradingRuntime:
                 "Short entries require intraday mode and target < entry < stop"
             )
         if staged and (side in {"SELL", "SHORT"}) != (
-            (staged["direction"] if is_approved(staged) else EMA_PIVOT_SETUPS[order.strategy_id].direction) == -1
+            (
+                staged["direction"]
+                if is_approved(staged)
+                else EMA_PIVOT_SETUPS[order.strategy_id].direction
+            )
+            == -1
         ):
             raise ValueError("Staged paper side mismatch")
         return price, int(quantity), stop, target
@@ -248,7 +257,9 @@ class PaperTradingRuntime:
         approved_plan = is_approved(getattr(order, "paper_plan", None))
         if trade_mode not in {"intraday", "swing"} and not (
             trade_mode == "positional"
-            and (getattr(order, "strategy_id", None) in EMA_PIVOT_SETUPS or approved_plan)
+            and (
+                getattr(order, "strategy_id", None) in EMA_PIVOT_SETUPS or approved_plan
+            )
         ):
             raise ValueError("trade_mode must be intraday or swing")
 
@@ -340,7 +351,9 @@ class PaperTradingRuntime:
             seen.add(symbol)
             if symbol in self.portfolio.positions:
                 if self._trade_ids.get(symbol) != int(row["id"]):
-                    raise ValueError("Saved paper position identity disagrees with memory")
+                    raise ValueError(
+                        "Saved paper position identity disagrees with memory"
+                    )
                 continue
             trade_mode = (
                 str(row.get("trade_mode", "intraday") or "intraday").strip().lower()
@@ -384,7 +397,9 @@ class PaperTradingRuntime:
                 position = staged.positions[symbol]
                 position.ltp = source["entry_raw_price"]
                 position.pnl = self._validate_mark(position, position.ltp)
-                position.pnl_percent = 100 * position.pnl / (position.average_price * position.quantity)
+                position.pnl_percent = (
+                    100 * position.pnl / (position.average_price * position.quantity)
+                )
             staged_ids[symbol] = int(row["id"])
             restored += 1
         # No partial in-memory restoration if any later ledger row is invalid.
@@ -422,7 +437,10 @@ class PaperTradingRuntime:
 
         plan = getattr(position, "paper_plan", None)
         if is_approved(plan) and not plan.get("stop_is_resting_order"):
-            if position.target2 and ((side in {"SELL", "SHORT"} and ltp <= position.target2) or (side not in {"SELL", "SHORT"} and ltp >= position.target2)):
+            if position.target2 and (
+                (side in {"SELL", "SHORT"} and ltp <= position.target2)
+                or (side not in {"SELL", "SHORT"} and ltp >= position.target2)
+            ):
                 return "TARGET"
             return None
         if side in {"SELL", "SHORT"}:
@@ -477,7 +495,11 @@ class PaperTradingRuntime:
             method(trade_id, exit_price)
         getter = getattr(self.trades, "get", None)
         saved = getter(trade_id) if callable(getter) else None
-        return dict(saved) if saved is not None and dict(saved).get("cost_model_version") else None
+        return (
+            dict(saved)
+            if saved is not None and dict(saved).get("cost_model_version")
+            else None
+        )
 
     @staticmethod
     def _closed_row(
@@ -547,7 +569,9 @@ class PaperTradingRuntime:
             ltp = marks[symbol]
             self.portfolio.update(symbol, ltp)
             position.pnl = self._validate_mark(position, ltp)
-            position.pnl_percent = 100 * position.pnl / (position.average_price * position.quantity)
+            position.pnl_percent = (
+                100 * position.pnl / (position.average_price * position.quantity)
+            )
             reason = reasons[symbol]
             plan = getattr(position, "paper_plan", None)
             if (
@@ -593,7 +617,11 @@ class PaperTradingRuntime:
                         position.stoploss, position.paper_plan = next_stop, next_plan
                         self.portfolio.update(symbol, ltp)
                         position.pnl = self._validate_mark(position, ltp)
-                        position.pnl_percent = 100 * position.pnl / (position.average_price * position.quantity)
+                        position.pnl_percent = (
+                            100
+                            * position.pnl
+                            / (position.average_price * position.quantity)
+                        )
                         closed.append({**leg, "partial": True})
             if reason is None:
                 continue
@@ -655,7 +683,8 @@ class PaperTradingRuntime:
         position = self.portfolio.positions.get(resolved)
         if position is None:
             raise ValueError(f"No open paper position for {resolved}")
-        if not getattr(position, "strategy_id", None):
+        manual = str(exit_signal).strip().upper() == "MANUAL_PAPER_EXIT"
+        if not getattr(position, "strategy_id", None) and not manual:
             raise ValueError(f"Paper position {resolved} has no strategy lineage")
         price = self._finite_level(exit_price, "exit_price", positive=True)
         projected_pnl = self._validate_mark(position, price)
@@ -674,7 +703,7 @@ class PaperTradingRuntime:
         economic = self._persist_close(
             trade_id,
             price,
-            exit_reason="STRATEGY_EXIT",
+            exit_reason="MANUAL_PAPER_EXIT" if manual else "STRATEGY_EXIT",
             exit_signal=signal_name,
             exit_signal_at=signal_at,
             exit_strategy_score=exit_strategy_score,
@@ -687,7 +716,7 @@ class PaperTradingRuntime:
             symbol=resolved,
             position=position,
             exit_price=economic["exit_price"] if economic else price,
-            reason="STRATEGY_EXIT",
+            reason="MANUAL_PAPER_EXIT" if manual else "STRATEGY_EXIT",
             exit_signal=signal_name,
             exit_signal_at=signal_at,
             exit_strategy_score=exit_strategy_score,

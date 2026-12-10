@@ -37,7 +37,7 @@ def runtime(tmp_path):
             "target_strategy_ids": ["tf_intraday_ema9_20_momentum"],
             "account_policy": {
                 "policy_version": "pc-paper-v1",
-                "max_daily_entries": 6,
+                "max_daily_entries": 0,
                 "max_open_positions": 2,
                 "cash_reserve": 0,
                 "daily_loss_basis": "realized_plus_unrealized",

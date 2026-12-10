@@ -8,12 +8,15 @@ import numpy as np
 import pandas as pd
 
 from api import workbench_router as routes
+from api.paper_automation_router import paper_automation_router
 from core.workbench_web import workbench_routes
+from providers.kite_paper_quotes import FreshKitePaperQuotes
 from services import basket_paper_plan
 from services import ema_pivot_basket as basket
 from tests.support import paper_browser_app as base
 
 base.state["enabled"] = True
+base.auto.max_capital_per_trade_percent = 50.0
 members = [
     {"symbol": name, "name": name}
     for name in ["BRITANNIA", "SUNFLAG", *[f"TEST{i:03d}" for i in range(498)]]
@@ -113,6 +116,23 @@ base.paper.runtime.open(
         paper_plan=synthetic_plan,
     ),
     now=base.NOW,
+)
+
+
+manual_owner = SimpleNamespace(
+    quotes=FreshKitePaperQuotes(
+        SimpleNamespace(
+            quote=lambda symbols: {
+                symbol: {"last_price": 101, "timestamp": base.NOW} for symbol in symbols
+            }
+        )
+    ),
+    _now=lambda: base.NOW,
+)
+base.core.include_router(
+    paper_automation_router(
+        automation_getter=lambda: manual_owner, paper_getter=lambda: base.paper
+    )
 )
 
 

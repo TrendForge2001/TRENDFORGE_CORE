@@ -13,7 +13,12 @@ def preview(row, policy):
     raw = float(row["signal_close"])
     costs = policy["costs"]["swing"]
     entry = execution_costs.fill(raw, 1, costs, opening=True)
-    budget = policy["capital"] * min(0.5, policy["max_capital_per_trade_percent"] / 100)
+    budget = min(
+        basket_paper_plan.FIXED_ALLOCATION,
+        policy["capital"] * min(0.5, policy["max_capital_per_trade_percent"] / 100),
+    )
+    if budget + 1e-6 < basket_paper_plan.FIXED_ALLOCATION:
+        raise ValueError("Account policy cannot fund the fixed 50,000 allocation")
     plan = basket_paper_plan.plan_at_fill(
         {
             "policy_version": basket_paper_plan.VERSION,
@@ -23,18 +28,7 @@ def preview(row, policy):
         },
         entry,
     )
-    risk_budget = policy["capital"] * policy["risk_per_trade_percent"] / 100
-    stop_fill = execution_costs.fill(plan["stoploss"], 1, costs)
-    per_share_risk = max(
-        plan["sizing_distance"], entry - stop_fill
-    ) + execution_costs.fee(entry + stop_fill, 1, costs)
-    quantity = min(
-        math.floor(budget / (entry + execution_costs.fee(entry, 1, costs))),
-        math.floor(
-            max(0, risk_budget - costs["overnight_delivery_exit_charge"])
-            / per_share_risk
-        ),
-    )
+    quantity = math.floor(budget / (entry + execution_costs.fee(entry, 1, costs)))
     if quantity < (2 if (plan.get("annual") or plan.get("partial_exits")) else 1):
         raise ValueError("The allocation cannot fund the required whole shares")
     legs = (

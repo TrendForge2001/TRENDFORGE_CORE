@@ -109,7 +109,7 @@ export default function StrategyBasket() {
         ["Constituents", scope.stale_membership ? "Cached membership" : "NSE membership"],
       ]} /></div>}
       {error && <p role="alert" className="negative">{error}</p>}
-      {scope && scope.basket_policy_version !== "ema-net-volume-pivot-basket-paper-v6-nifty500" && <p className="warning">Saved results use earlier pivot rules. Start a fresh scan to apply the Net Volume strategy.</p>}
+      {scope && scope.basket_policy_version !== "ema-net-volume-pivot-basket-paper-v7-fixed-50000" && <p className="warning">Saved results use earlier pivot rules. Start a fresh scan to apply the Net Volume strategy.</p>}
       {scope && !running && rows.length < scope.count && <p className="warning">Partial results. {scope.count - rows.length} stocks remain unevaluated.</p>}
       {previous && previous.id !== runId && <button className="button" onClick={() => setShowPrevious(!showPrevious)}>
         {showPrevious ? "Show current scan" : "Show last completed basket"}

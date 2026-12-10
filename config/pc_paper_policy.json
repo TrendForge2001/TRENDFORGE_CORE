@@ -3,7 +3,7 @@
   "capital": 100000.0,
   "cash_reserve_percent": 0.0,
   "max_open_positions": 2,
-  "max_daily_entries": 6,
+  "max_daily_entries": 0,
   "risk_per_trade_percent": 1.0,
   "staged_risk_per_trade_percent": 0.5,
   "max_daily_loss_percent": 3.0,

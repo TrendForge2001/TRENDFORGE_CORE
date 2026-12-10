@@ -40,12 +40,7 @@ def test_preview_caps_capital_and_accounts_for_costs_without_orders(book):
     assert (
         0 < result["entry_value_including_fees"] <= result["allocation_limit"] == 50000
     )
-    assert (
-        result["quantity"] * (112 * 0.035)
-        <= capture(book.auto)["capital"]
-        * capture(book.auto)["risk_per_trade_percent"]
-        / 100
-    )
+    assert result["entry_value_including_fees"] > 49_800
     assert result["target_scenario_fees"] > 0
     assert result["target_scenario_slippage"] > 0
     assert result["profit_if_all_targets_fill"] > 0

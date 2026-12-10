@@ -198,7 +198,9 @@ def test_saved_account_guards_apply_to_historical_admission(book, change, reason
     plan = rules.plan_for(rules.IDS[0], source, context, entry=110.055)
     state = {**flat_state(), **change}
     result = admit(
-        book.policy,
+        {**book.policy, "max_daily_entries": 6}
+        if reason == "maximum_daily_entries_reached"
+        else book.policy,
         plan=plan,
         score=100,
         confidence=90,

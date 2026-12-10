@@ -9,7 +9,7 @@ FIELDS = {
     "capital": (1000, 1_000_000_000, "TRENDFORGE_PAPER_CAPITAL"),
     "cash_reserve_percent": (0, 100, "TRENDFORGE_PAPER_CASH_RESERVE_PERCENT"),
     "max_open_positions": (1, 25, "TRENDFORGE_PAPER_MAX_OPEN_POSITIONS"),
-    "max_daily_entries": (1, 100, "TRENDFORGE_PAPER_MAX_DAILY_ENTRIES"),
+    "max_daily_entries": (0, 100, "TRENDFORGE_PAPER_MAX_DAILY_ENTRIES"),
     "risk_per_trade_percent": (0.1, 5, "TRENDFORGE_PAPER_RISK_PER_TRADE_PERCENT"),
     "staged_risk_per_trade_percent": (0.1, 0.5, "TRENDFORGE_PAPER_STAGED_RISK_PERCENT"),
     "max_daily_loss_percent": (0.1, 20, "TRENDFORGE_PAPER_MAX_DAILY_LOSS_PERCENT"),

@@ -37,15 +37,15 @@ const fields = [
   ["Buy value", "buy_value"], ["Sell value", "sell_value"],
 ];
 
-function Trades({ rows, closed }: { rows: Trade[]; closed: boolean }) {
+function Trades({ rows, closed, onClose, busy }: { rows: Trade[]; closed: boolean; onClose?: (row: Trade) => void; busy?: boolean }) {
   if (!rows.length) return <p className="muted">{closed ? "No closed fills for this period." : "No open paper positions."}</p>;
   return (
-    <><div className="paper-position-cards">{rows.map((row, index) => <article className="paper-position-card" key={`${row.symbol}-${index}`}><div><strong>{row.symbol}</strong><strong>{money(Number(closed ? row.realized_pnl ?? 0 : row.unrealized_pnl ?? row.pnl ?? 0))}</strong></div><small>{row.strategy_name ?? "Paper position"}</small><div className="basket-card-values">{[["Quantity", row.quantity], ["Entry", row.entry_price ?? row.average_price], ["LTP", row.ltp ?? row.last_price], ["Stop", row.stoploss], ["Target", row.target_price ?? row.target2]].map(([label, value]) => <div key={String(label)}><small>{label}</small><strong>{typeof value === "number" ? label === "Quantity" ? value : money(value) : "—"}</strong></div>)}</div></article>)}</div>
+    <><div className="paper-position-cards">{rows.map((row, index) => <article className="paper-position-card" key={`${row.symbol}-${index}`}><div><strong>{row.symbol}</strong><strong>{money(Number(closed ? row.realized_pnl ?? 0 : row.unrealized_pnl ?? row.pnl ?? 0))}</strong></div><small>{row.strategy_name ?? "Paper position"}</small><div className="basket-card-values">{[["Quantity", row.quantity], ["Entry", row.entry_price ?? row.average_price], ["LTP", row.ltp ?? row.last_price], ["Stop", row.stoploss], ["Target", row.target_price ?? row.target2]].map(([label, value]) => <div key={String(label)}><small>{label}</small><strong>{typeof value === "number" ? label === "Quantity" ? value : money(value) : "—"}</strong></div>)}</div>{!closed && onClose && <button className="button" disabled={busy || typeof row.trade_id !== "number"} onClick={() => onClose(row)}>Close position</button>}</article>)}</div>
     <div className="table-scroll paper-ledger-scroll" role="region" tabIndex={0}
       aria-label={closed ? "Scrollable closed paper fills" : "Scrollable open paper positions"}>
       <table className="paper-ledger">
         <caption>{closed ? "Closed paper fills" : "Open paper positions"}</caption>
-        <thead><tr><th scope="col">Stock</th>{fields.map(([label]) => <th scope="col" key={label} data-numeric={!["Exchange", "Segment", "Strategy"].includes(label)}>{label}</th>)}</tr></thead>
+        <thead><tr><th scope="col">Stock</th>{fields.map(([label]) => <th scope="col" key={label} data-numeric={!["Exchange", "Segment", "Strategy"].includes(label)}>{label}</th>)}{!closed && onClose && <th scope="col">Action</th>}</tr></thead>
         <tbody>{rows.map((row, index) => (
           <tr key={`${row.symbol}-${row.id ?? index}-${index}`}>
             <th scope="row">{row.symbol}{closed && <small>{row.closed_at ?? row.realized_at}</small>}</th>
@@ -73,6 +73,7 @@ function Trades({ rows, closed }: { rows: Trade[]; closed: boolean }) {
                 {typeof value === "number" && label !== "Qty" ? money(value) : value ?? "—"}
               </td>;
             })}
+            {!closed && onClose && <td><button className="button" disabled={busy || typeof row.trade_id !== "number"} onClick={() => onClose(row)}>Close position</button></td>}
           </tr>
         ))}</tbody>
       </table>
@@ -153,6 +154,16 @@ export default function PaperTools() {
       setBusy(false);
     }
   }
+  async function closePosition(row: Trade) {
+    if (busy || typeof row.trade_id !== "number") return;
+    setBusy(true); setActionError("");
+    try {
+      await read("paper/positions/close", {method: "POST", body: JSON.stringify({symbol: row.symbol, trade_id: row.trade_id})});
+      setNotice(`${row.symbol} paper position closed. Exit recorded in trade history.`);
+      await refresh();
+    } catch (error) {setActionError(error instanceof Error ? error.message : "Paper exit unavailable.");}
+    finally {setBusy(false);}
+  }
   async function inspect(action: () => Promise<void>) {
     setBusy(true); setActionError("");
     try { await action(); }
@@ -175,7 +186,7 @@ export default function PaperTools() {
         <h2>Net Volume · NIFTY 500</h2>
         <label htmlFor="paper-strategy">Paper strategy</label>
         <select id="paper-strategy" value="tf_netvol_ema_rsi_pivot" onChange={() => {}}><option value="tf_netvol_ema_rsi_pivot">Net Volume · Daily EMA 20/50 · Yearly Fibonacci</option></select>
-        <p>Daily NIFTY 500 scans feed this paper position window. Targets, stops, fresh quotes, index regime and account limits are checked before each fill. Weekly signals remain available for research.</p>
+        <p>₹50,000 per trade including entry fees, rounded down to whole shares. No daily trade-count limit; two positions can be funded at once. Daily NIFTY 500 scans feed this paper position window. Targets, stops, fresh quotes, index regime and account limits are checked before each fill. Weekly signals remain available for research.</p>
         {automation && !automation.enabled && <label><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} /> Confirm the PC executor is stopped and use the Render paper book</label>}
         <div className="paper-tabs"><button className="button primary" disabled={busy || !startAllowed} onClick={() => void control(true)}>Start Net Volume paper</button><button className="button" disabled={busy || !automation?.enabled} onClick={() => void control(false)}>Stop Net Volume entries</button><button className="button" disabled={busy} onClick={() => void safetyControl("workbench/ema-pivot-basket/jobs", {request_id: crypto.randomUUID(), send_to_paper: true})}>Scan NIFTY 500 and queue paper</button></div>
         <p className="muted">Automatic daily scans continue in the background while enabled. Stop blocks new entries; existing positions remain monitored.</p>
@@ -192,9 +203,9 @@ export default function PaperTools() {
           <section aria-label="Net Volume positions">
             <h2>Net Volume positions</h2>
             <Facts label="Net Volume position totals" rows={[["Open Net Volume positions", positions.length], ["Net Volume unrealised P&L", money(positions.reduce((sum, row) => sum + Number(row.unrealized_pnl ?? row.pnl ?? 0), 0))], ["Account lifetime realised P&L", money(snapshot.portfolio.realized_pnl)]]} />
-            <Trades rows={positions} closed={false} />
+            <Trades rows={positions} closed={false} busy={busy} onClose={row => void closePosition(row)} />
           </section>
-          {!!legacyPositions.length && <details><summary>Existing positions · exits only ({legacyPositions.length})</summary><p>These positions keep their recorded protective exits. New entries use Net Volume only.</p><Trades rows={legacyPositions} closed={false} /></details>}
+          {!!legacyPositions.length && <details><summary>Existing positions · exits only ({legacyPositions.length})</summary><p>These positions keep their recorded protective exits. New entries use Net Volume only.</p><Trades rows={legacyPositions} closed={false} busy={busy} onClose={row => void closePosition(row)} /></details>}
         </>}
         {view === "reports" && <>
           <label htmlFor="paper-report-period">Trade report period</label>

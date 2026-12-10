@@ -51,7 +51,7 @@ def order(symbol, *, quantity=1, price=100, stop=90, target=120):
 def test_pc_policy_uses_reviewed_defaults_and_rejects_execution_overrides(tmp_path):
     policy = json.loads(POLICY_PATH.read_text())
     env = policy_environment()
-    assert env["TRENDFORGE_PAPER_MAX_DAILY_ENTRIES"] == "6"
+    assert env["TRENDFORGE_PAPER_MAX_DAILY_ENTRIES"] == "0"
     assert env["TRENDFORGE_PAPER_CASH_RESERVE_PERCENT"] == "0.0"
     assert env["TRENDFORGE_PAPER_MAX_OPEN_POSITIONS"] == "2"
     policy["TRENDFORGE_LIVE_TRADING_ENABLED"] = True
@@ -62,7 +62,9 @@ def test_pc_policy_uses_reviewed_defaults_and_rejects_execution_overrides(tmp_pa
 
 
 @pytest.mark.usefixtures("previous_exit_policy")
-def test_six_entries_across_strategies_survive_service_restart(book):
+def test_six_entries_across_strategies_survive_service_restart(book, monkeypatch):
+    monkeypatch.setenv("TRENDFORGE_PAPER_MAX_DAILY_ENTRIES", "6")
+    book.auto.max_daily_entries = 6
     for index in range(6):
         request = order(f"S{index}")
         request.strategy_id = (
@@ -104,7 +106,9 @@ def test_partial_exit_is_not_a_second_entry_and_dates_use_ist(book):
     assert book.repository.entries_for_date("2026-11-08") == 0
 
 
-def test_overlapping_entry_requests_cannot_exceed_daily_allowance(book):
+def test_overlapping_entry_requests_cannot_exceed_daily_allowance(book, monkeypatch):
+    monkeypatch.setenv("TRENDFORGE_PAPER_MAX_DAILY_ENTRIES", "6")
+    book.auto.max_daily_entries = 6
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
 
@@ -158,6 +162,7 @@ def test_position_cap_and_manual_risk_cannot_be_bypassed(book):
 
 
 def test_corrupt_entry_time_and_marks_fail_closed(book):
+    book.auto.max_daily_entries = 6
     opened = book.paper.open(order("TCS"), now=NOW)
     book.paper.runtime.portfolio.positions["TCS"].pnl = float("nan")
     assert "paper_equity_unavailable" in book.auto.account_entry_limits(NOW)["reasons"]

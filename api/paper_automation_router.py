@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from api.admin_auth import require_admin_api_key
 from config.scanner_capacity import MAX_SCAN_SYMBOLS
@@ -24,6 +24,12 @@ class AutomationControl(BaseModel):
     strategy_ids: list[str] | None = Field(default=None, min_length=1, max_length=17)
     assume_short_borrow: StrictBool = False
     confirm_render_executor: StrictBool = False
+
+
+class ManualPaperClose(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    symbol: str = Field(pattern=r"^[A-Z0-9][A-Z0-9._&-]{0,29}$")
+    trade_id: StrictInt = Field(gt=0)
 
 
 def paper_automation_router(
@@ -65,6 +71,30 @@ def paper_automation_router(
         except Exception:
             raise HTTPException(
                 503, "Paper automation settings could not be saved"
+            ) from None
+
+    @router.post("/positions/close")
+    def manual_close(request: ManualPaperClose):
+        from services.paper_manual_exit import PaperPositionChanged, close_position
+
+        try:
+            owner = automation()
+            return close_position(
+                paper_getter(),
+                owner.quotes,
+                symbol=request.symbol,
+                trade_id=request.trade_id,
+                now=owner._now(),
+            )
+        except HTTPException:
+            raise
+        except PaperPositionChanged as exc:
+            raise HTTPException(409, str(exc)) from None
+        except Exception:
+            raise HTTPException(
+                503,
+                "Paper exit could not be recorded. A fresh market quote is required; "
+                "refresh and retry.",
             ) from None
 
     @router.get("/trade-reports")

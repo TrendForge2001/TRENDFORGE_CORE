@@ -11,8 +11,10 @@ S1_VERSION = "ema-yearly-pivot-basket-paper-v2-s1"
 OPEN_BANDS_VERSION = "ema-yearly-pivot-basket-paper-v3-open-bands"
 NET_VOLUME_V4 = "ema-net-volume-pivot-basket-paper-v4"
 NET_VOLUME_V5 = "ema-net-volume-pivot-basket-paper-v5"
-VERSION = "ema-net-volume-pivot-basket-paper-v6-nifty500"
-NET_VOLUME_VERSIONS = {NET_VOLUME_V4, NET_VOLUME_V5, VERSION}
+NET_VOLUME_V6 = "ema-net-volume-pivot-basket-paper-v6-nifty500"
+VERSION = "ema-net-volume-pivot-basket-paper-v7-fixed-50000"
+FIXED_ALLOCATION = 50_000.0
+NET_VOLUME_VERSIONS = {NET_VOLUME_V4, NET_VOLUME_V5, NET_VOLUME_V6, VERSION}
 SUPPORTED_VERSIONS = {
     LEGACY_VERSION,
     S1_VERSION,
@@ -262,10 +264,12 @@ def net_volume_plan(evidence, price, version):
     partial = plan["partial_target"] is not None
     return {
         **plan,
-        "strategy_id": ACTIVE_STRATEGY_ID if version == VERSION else STRATEGY_ID,
+        "strategy_id": ACTIVE_STRATEGY_ID
+        if version in {NET_VOLUME_V6, VERSION}
+        else STRATEGY_ID,
         "policy_version": version,
         "post_partial_stop": price * PARTIAL_STOP_MULTIPLIER
-        if partial and version in {NET_VOLUME_V5, VERSION}
+        if partial and version in {NET_VOLUME_V5, NET_VOLUME_V6, VERSION}
         else None,
         "signal_evidence": evidence,
         "mode": "swing",
@@ -280,6 +284,11 @@ def net_volume_plan(evidence, price, version):
         "initial_stoploss": plan["stoploss"],
         "stop_is_resting_order": True,
         "capital_fraction_cap": 0.5,
+        **(
+            {"position_sizing": "fixed_capital", "fixed_allocation": FIXED_ALLOCATION}
+            if version == VERSION
+            else {}
+        ),
     }
 
 

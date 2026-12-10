@@ -479,7 +479,7 @@ class StrategyPaperAutomation:
         if self.bridge.paper_auto_entry.enabled is not True:
             blockers.append("paper_auto_entry_disabled")
         account = self.bridge.paper_auto_entry
-        if getattr(account, "max_daily_entries", 0):
+        if callable(getattr(account, "account_entry_limits", None)):
             try:
                 blockers.extend(account.account_entry_limits(self._now())["reasons"])
             except Exception:

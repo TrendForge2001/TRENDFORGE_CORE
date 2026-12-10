@@ -49,6 +49,7 @@ WRITE = frozenset(
         "/reports/backtest",
         "/reports/backtest-queue/start",
         "/paper/open",
+        "/paper/positions/close",
         "/technical/multi-strategy/validation/run",
         "/workspace/kite/order-preview",
         "/workspace/kite/manual/unlock",

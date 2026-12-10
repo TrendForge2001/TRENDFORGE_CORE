@@ -231,7 +231,7 @@ def test_every_launch_uses_policy_file_risk_defaults(monkeypatch, tmp_path):
         auto.max_open_positions,
         auto.max_daily_entries,
         auto.max_daily_loss_percent,
-    ) == (2, 6, 3)
+    ) == (2, 0, 3)
     assert auto.daily_loss_basis == "realized_plus_unrealized"
     assert auto.cash_reserve == 0
     runtime.portfolio.positions["ABC"] = SimpleNamespace(pnl=-3100)
@@ -239,6 +239,13 @@ def test_every_launch_uses_policy_file_risk_defaults(monkeypatch, tmp_path):
     assert "maximum_daily_loss_reached" in status["reasons"]
     runtime.portfolio.positions.clear()
     trades.entries_for_date = lambda _: 6
+    assert (
+        "maximum_daily_entries_reached"
+        not in auto.account_entry_limits(datetime(2026, 11, 11, 10, tzinfo=IST))[
+            "reasons"
+        ]
+    )
+    auto.max_daily_entries = 6  # Explicit custom caps still work when configured.
     assert (
         "maximum_daily_entries_reached"
         in auto.account_entry_limits(datetime(2026, 11, 11, 10, tzinfo=IST))["reasons"]
