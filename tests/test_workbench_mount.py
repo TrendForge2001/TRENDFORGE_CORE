@@ -21,7 +21,15 @@ def test_workbench_uses_owner_session_and_preserves_classic_tools(
     )
     bundle = tmp_path / "bundle.zip"
     with ZipFile(bundle, "w") as archive:
-        for view in ("scanner", "stocks", "backtests", "strategies", "runs", "health"):
+        for view in (
+            "command-centre",
+            "scanner",
+            "stocks",
+            "backtests",
+            "strategies",
+            "runs",
+            "health",
+        ):
             archive.writestr(f"{view}/index.html", f"<h1>{view}</h1>")
         archive.writestr("_next/static/fixture.js", "console.log('fixture')")
 
@@ -80,8 +88,8 @@ def test_workbench_uses_owner_session_and_preserves_classic_tools(
                 assert response.headers["location"].startswith("/owner/laptop?next=")
             client.cookies.set(COOKIE, issue_token("session"))
             landing = client.get("/app/")
-            assert landing.url.path == ROOT + "/scanner/"
-            assert "<h1>scanner</h1>" in landing.text
+            assert landing.url.path == ROOT + "/command-centre/"
+            assert "<h1>command-centre</h1>" in landing.text
             assert landing.headers["cache-control"] == "private, no-store"
             assert client.get(ROOT + "/_next/static/fixture.js").status_code == 200
             for old, destination in (

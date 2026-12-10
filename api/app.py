@@ -1286,6 +1286,8 @@ def create_app(
         except Exception:
             _app.state.strategy_paper_automation_start = {"status": "unavailable"}
 
+        basket_worker = _app.state.basket_worker
+        await basket_worker.start()
         from services.kite_session_probe import start_session_probe, stop_session_probe
         from services.research_retry import start_research_retry
         research_retry = start_research_retry(_app)
@@ -1318,6 +1320,7 @@ def create_app(
         try:
             yield
         finally:
+            basket_drained = await basket_worker.stop()
             await stop_public_source_scheduler(institutional_sources)
             await stop_session_probe(paper_operator)
             await stop_session_probe(validation_recovery)
@@ -1327,9 +1330,9 @@ def create_app(
             batches = getattr(_app.state, "research_batches", None)
             if batches is not None:
                 batches.close()
-            automation_drained = True
+            automation_drained = basket_drained
             if automation is not None:
-                automation_drained = await automation.stop()
+                automation_drained = await automation.stop() and basket_drained
             if technical_auto_scanner is not None:
                 await technical_auto_scanner.stop()
             if operations_scheduler is not None:
@@ -5477,10 +5480,13 @@ def create_app(
         quote_getter=lambda: current_application().providers._default_kite(),
     ))
     from api.workbench_router import workbench_router
-    app.include_router(workbench_router(
+    workbench = workbench_router(
         current_technical_trading_service,
+        paper_auto_getter=current_paper_auto_entry_service,
         quote_getter=lambda: current_application().providers._default_kite(),
-    ))
+    )
+    app.state.basket_worker = workbench.basket_worker
+    app.include_router(workbench)
 
     if production_runtime_enabled() or os.getenv("TRENDFORGE_API_AUTH_REQUIRED", "true").lower() != "false":
         secure_application(app)

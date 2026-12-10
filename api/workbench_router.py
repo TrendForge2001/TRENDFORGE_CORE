@@ -2,11 +2,13 @@
 
 from datetime import date, datetime
 from functools import lru_cache
-from typing import Annotated
+from typing import Annotated, Literal
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, StrictBool
 
 from api.admin_auth import require_admin_api_key
 from config.stock_lists import EQUITY_STOCK_LISTS, stock_list_label
@@ -20,6 +22,18 @@ from scanner.strategy_registry import (
 )
 
 
+class BasketJobRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: UUID
+    send_to_paper: StrictBool = False
+
+
+class BasketJobControl(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    run_id: UUID
+    action: Literal["pause", "resume"]
+
+
 @lru_cache(maxsize=1)
 def _stock_list_catalog():
     from providers.nse_broad_market_constituents import (
@@ -30,10 +44,47 @@ def _stock_list_catalog():
     return StockListCatalogProvider(NSEBroadMarketConstituentProvider())
 
 
-def workbench_router(technical_getter, *, quote_getter=None):
+def workbench_router(technical_getter, *, quote_getter=None, paper_auto_getter=None):
     router = APIRouter(
         prefix="/workbench", dependencies=[Depends(require_admin_api_key)]
     )
+
+    @router.get("/connection")
+    def connection_health():
+        try:
+            health = quote_getter().health() if quote_getter else None
+            if not isinstance(health, dict):
+                raise ValueError("Missing health evidence")
+            return {"authenticated": health.get("authenticated") is True}
+        except Exception:
+            raise HTTPException(503, "Connection health is unavailable") from None
+
+    @router.get("/session")
+    def market_session():
+        from datetime import time, timedelta
+
+        from services.trading_calendar import is_market_day
+
+        now = datetime.now(ZoneInfo("Asia/Kolkata"))
+        trading = is_market_day(now)
+        entry_open = trading and time(9, 30) <= now.time() < time(14, 45)
+        market_open = trading and time(9, 15) <= now.time() < time(15, 30)
+        next_entry = None
+        for offset in range(15):
+            candidate = (now + timedelta(days=offset)).replace(
+                hour=9, minute=30, second=0, microsecond=0
+            )
+            if candidate > now and is_market_day(candidate):
+                next_entry = candidate.isoformat()
+                break
+        return {
+            "checked_at": now.isoformat(),
+            "market_open": market_open,
+            "entry_window_open": entry_open,
+            "next_entry_at": next_entry,
+            "entry_hours": "09:30–14:45 IST",
+            "market_hours": "09:15–15:30 IST",
+        }
 
     @router.get("/catalog")
     def catalog():
@@ -190,6 +241,29 @@ def workbench_router(technical_getter, *, quote_getter=None):
 
         return saved_basket(technical_getter().repository.db)
 
+    @router.get("/ema-pivot-basket/preview/{symbol}")
+    def basket_trade_preview(symbol: str):
+        from services.basket_trade_preview import preview
+        from services.ema_pivot_basket import saved_basket
+        from services.paper_admission_policy import capture
+
+        if paper_auto_getter is None:
+            raise HTTPException(503, "Paper account settings are unavailable")
+        saved = saved_basket(technical_getter().repository.db)
+        run = saved.get("active") or saved.get("completed") or {}
+        row = next(
+            (item for item in run.get("rows", []) if item.get("symbol") == symbol), None
+        )
+        if row is None:
+            raise HTTPException(404, "Stock not found in the current saved scan")
+        try:
+            return preview(row, capture(paper_auto_getter()))
+        except (ValueError, KeyError, TypeError):
+            raise HTTPException(
+                409,
+                "A current qualifying setup and valid account settings are required",
+            ) from None
+
     @router.post("/ema-pivot-basket")
     def basket_batch(
         revision: Annotated[str, Query(pattern=r"^[a-f0-9]{64}$")],
@@ -231,6 +305,16 @@ def workbench_router(technical_getter, *, quote_getter=None):
                 )
             technical = technical_getter()
             database = technical.repository.db if run_id else None
+            if (
+                database is not None
+                and background_worker.owns_scan()
+                and not background_worker.inside_batch
+            ):
+                raise HTTPException(
+                    409,
+                    "A background job owns scan progress. "
+                    "Manage it from Strategy Basket.",
+                )
             saved = saved_basket(database) if database is not None else {}
             stored = next(
                 (
@@ -292,6 +376,35 @@ def workbench_router(technical_getter, *, quote_getter=None):
             ) from None
         finally:
             SCAN_LOCK.release()
+
+    from services.basket_scan_worker import BasketScanWorker
+
+    background_worker = BasketScanWorker(
+        lambda: technical_getter().repository.db, basket_scope, basket_batch
+    )
+    router.basket_worker = background_worker
+
+    @router.get("/ema-pivot-basket/jobs")
+    def basket_jobs(run_id: UUID | None = None):
+        return background_worker.status(run_id)
+
+    @router.post("/ema-pivot-basket/jobs")
+    def queue_basket(request: BasketJobRequest):
+        from services.basket_paper_handoff import enabled
+
+        if request.send_to_paper and not enabled():
+            raise HTTPException(409, "Strategy Basket paper handoff is disabled")
+        try:
+            return background_worker.queue(request.request_id, request.send_to_paper)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
+
+    @router.post("/ema-pivot-basket/jobs/control")
+    def control_basket(request: BasketJobControl):
+        try:
+            return background_worker.control(request.run_id, request.action)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
 
     @router.get("/benchmark")
     def benchmark(start: date | None = None, end: date | None = None):

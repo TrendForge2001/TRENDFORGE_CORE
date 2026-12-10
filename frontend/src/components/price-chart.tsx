@@ -41,6 +41,8 @@ const palette = {
   cyan: "#69c8de",
 };
 const averages = [
+  { key: "EMA 20", length: 20, color: "#fca05d" },
+  { key: "EMA 50", length: 50, color: "#c0a1ff" },
   { key: "EMA 100", length: 100, color: palette.blue },
   { key: "EMA 200", length: 200, color: palette.purple },
   { key: "VWMA 20", length: 20, color: palette.amber },

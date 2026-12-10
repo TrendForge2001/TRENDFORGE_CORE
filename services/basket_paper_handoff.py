@@ -70,6 +70,11 @@ def deliver(repository, auto_entry, quotes, *, now, stopped_at, guard, scanner):
     run = pending(repository)
     if not run:
         return
+    from services.basket_scan_worker import job_status
+
+    background = job_status(repository.db, run["id"])
+    if background is not None and background != "completed":
+        return
     scope = run["scope"]
     if stopped_at and datetime.fromisoformat(scope["paper_requested_at"]) <= stopped_at:
         return

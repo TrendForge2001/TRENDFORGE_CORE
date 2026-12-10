@@ -3,6 +3,7 @@
 import { DataTable, Facts } from "./ui/data-table";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { human, money } from "@/lib/model";
+import { explain } from "@/lib/trading-desk";
 import { useSearchParams } from "next/navigation";
 import { downloadCore, useWorkspace } from "./workspace-state";
 
@@ -40,6 +41,7 @@ const fields = [
 function Trades({ rows, closed }: { rows: Trade[]; closed: boolean }) {
   if (!rows.length) return <p className="muted">{closed ? "No closed fills for this period." : "No open paper positions."}</p>;
   return (
+    <><div className="paper-position-cards">{rows.map((row, index) => <article className="paper-position-card" key={`${row.symbol}-${index}`}><div><strong>{row.symbol}</strong><strong>{money(Number(closed ? row.realized_pnl ?? 0 : row.unrealized_pnl ?? row.pnl ?? 0))}</strong></div><small>{row.strategy_name ?? "Paper position"}</small><div className="basket-card-values">{[["Quantity", row.quantity], ["Entry", row.entry_price ?? row.average_price], ["LTP", row.ltp ?? row.last_price], ["Stop", row.stoploss], ["Target", row.target_price ?? row.target2]].map(([label, value]) => <div key={String(label)}><small>{label}</small><strong>{typeof value === "number" ? label === "Quantity" ? value : money(value) : "—"}</strong></div>)}</div></article>)}</div>
     <div className="table-scroll paper-ledger-scroll" role="region" tabIndex={0}
       aria-label={closed ? "Scrollable closed paper fills" : "Scrollable open paper positions"}>
       <table className="paper-ledger">
@@ -75,7 +77,7 @@ function Trades({ rows, closed }: { rows: Trade[]; closed: boolean }) {
           </tr>
         ))}</tbody>
       </table>
-    </div>
+    </div></>
   );
 }
 
@@ -187,6 +189,7 @@ export default function PaperTools() {
         ))}
       </nav>
       {errors.map((error, index) => <p role="status" className="warning" key={index}>{error}</p>)}
+      <section className="execution-banner" aria-label="Paper execution state"><h2>{automation == null ? "Execution status unavailable" : !automation.enabled ? "Paper automation is off" : automation.blockers.length ? "Automation on · new entries are waiting" : "Automation on · monitoring qualifying entries"}</h2><p>Signals, queued candidates and filled positions are separate stages. No new entry is guaranteed until quote, market-hour and account checks pass.</p>{!!automation?.blockers.length && <ul>{automation.blockers.map(reason => <li key={reason}>{explain(reason)}</li>)}</ul>}{automation?.basket_handoff && <p>Basket: {human(automation.basket_handoff.status)} · {automation.basket_handoff.candidate_count ?? 0} candidates · {automation.basket_handoff.opened_count ?? 0} positions opened.</p>}{automation?.basket_handoff?.rejections?.map(row => <p key={row.symbol}><strong>{row.symbol}</strong> · {row.reasons.map(explain).join(" ")}</p>)}</section>
       <section className="panel streak-catalog">
         {view === "positions" && snapshot && <>
           <Facts label="Paper position totals" rows={[["Open positions", snapshot.portfolio.positions.length], ["Unrealised P&L", money(snapshot.portfolio.unrealized_pnl)], ["Lifetime realised P&L", money(snapshot.portfolio.realized_pnl)]]} />

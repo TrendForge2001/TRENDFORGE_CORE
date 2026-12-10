@@ -4,6 +4,9 @@ import Link from "next/link";
 import { Suspense, useEffect, useState, type FormEvent } from "react";
 import {
   Activity,
+  LayoutDashboard,
+  Menu,
+  X,
   Check,
   ChevronDown,
   CircleHelp,
@@ -36,6 +39,7 @@ import {
 } from "@/lib/model";
 import { running, useWorkspace, type Launch } from "./workspace-state";
 import { Overlay } from "./ui/overlay";
+import CommandCentre from "./command-centre";
 import Scanner from "./scanner";
 import StreakScanners from "./streak-scanners";
 import StrategyBasket from "./strategy-basket";
@@ -47,6 +51,7 @@ import Backtests from "./backtests";
 import { Health, Runs, Strategies } from "./registry";
 
 const links = [
+  { route: "command-centre", label: "Command Centre", icon: LayoutDashboard },
   { route: "scanner", label: "Scanner Workbench", icon: Crosshair },
   { route: "streak-scanners", label: "Streak Scanners", icon: ListChecks },
   { route: "strategy-basket", label: "Strategy Basket", icon: ListChecks },
@@ -493,6 +498,7 @@ export default function Workspace({ view }: { view: View }) {
   const { catalog, universe, setUniverse, regime, jobs, toast } =
     useWorkspace();
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileMenu, setMobileMenu] = useState(false);
   const [jobsOpen, setJobsOpen] = useState(false);
   const [launcher, setLauncher] = useState<{
     kind: Launch["kind"];
@@ -503,10 +509,11 @@ export default function Workspace({ view }: { view: View }) {
   }, []);
   const active = jobs.filter(running).length;
   return (
-    <div className={`workspace ${collapsed ? "collapsed" : ""}`}>
+    <div className={`workspace ${collapsed ? "collapsed" : ""} ${mobileMenu ? "mobile-menu-open" : ""}`}>
       <a href="#main" className="skip-link">
         Skip to workspace
       </a>
+      {mobileMenu && <button className="mobile-menu-backdrop" aria-label="Close navigation" onClick={() => setMobileMenu(false)} />}
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-mark">
@@ -538,6 +545,7 @@ export default function Workspace({ view }: { view: View }) {
           {links.map(({ route, label, icon: Icon }) => (
             <Link
               key={route}
+              onClick={() => setMobileMenu(false)}
               href={`/${route}`}
               title={label}
               aria-current={view === route ? "page" : undefined}
@@ -566,6 +574,7 @@ export default function Workspace({ view }: { view: View }) {
       <div className="workspace-main">
         <header className="context-bar">
           <div className="context-left">
+            <button className="icon-button mobile-menu-toggle" aria-label={mobileMenu ? "Close menu" : "Open menu"} aria-expanded={mobileMenu} onClick={() => setMobileMenu(!mobileMenu)}>{mobileMenu ? <X size={18} /> : <Menu size={18} />}</button>
             <label className="universe-picker">
               <span>UNIVERSE</span>
               <select
@@ -619,7 +628,7 @@ export default function Workspace({ view }: { view: View }) {
           </div>
         </header>
         <main id="main" className="main-content">
-          {view === "scanner" ? (
+          {view === "command-centre" ? <CommandCentre /> : view === "scanner" ? (
             <Scanner />
           ) : view === "streak-scanners" ? (
             <StreakScanners />
@@ -660,6 +669,9 @@ export default function Workspace({ view }: { view: View }) {
           </span>
         </footer>
       </div>
+      <nav className="mobile-bottom-nav" aria-label="Mobile workspace">
+        {links.filter(link => ["command-centre", "strategy-basket", "paper", "kite"].includes(link.route)).map(({ route, label, icon: Icon }) => <Link href={`/${route}`} key={route} aria-current={view === route ? "page" : undefined}><Icon size={20} /><span>{route === "command-centre" ? "Home" : route === "strategy-basket" ? "Basket" : route === "paper" ? "Paper" : "Kite"}</span></Link>)}
+      </nav>
       {jobsOpen && <Jobs onClose={() => setJobsOpen(false)} />}
       {launcher && (
         <Launcher

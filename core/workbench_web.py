@@ -13,12 +13,12 @@ from starlette.responses import JSONResponse, RedirectResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+from config.stock_lists import EQUITY_STOCK_LISTS
 from core.admin_contract import (
     ADMIN_API_KEY_ENV,
     ADMIN_API_KEY_HEADER,
     MIN_ADMIN_API_KEY_LENGTH,
 )
-from config.stock_lists import EQUITY_STOCK_LISTS
 from core.report_access import kite_unlocked
 from core.workbench_assets import WORKBENCH_BUNDLE_PATH, workbench_entries
 
@@ -29,7 +29,7 @@ READ = re.compile(
     r"/(?:reports/batches(?:/[\w.:-]+/(?:workbench|consolidated\.xlsx|report\.(?:csv|xlsx)))?"
     r"|reports/stocks/[A-Z0-9][A-Z0-9._&-]{0,29}(?:/report\.html)?"
     r"|reports/backtest-queue(?:/queued-stocks\.xlsx|/[\w.:-]+/trades\.xlsx)?"
-    r"|workbench/(?:catalog|benchmark|ema-pivot-basket(?:/saved)?|candles/[A-Z0-9._&-]+)"
+    r"|workbench/(?:catalog|session|connection|benchmark|ema-pivot-basket(?:/saved|/jobs|/preview/[A-Z0-9._&-]+)?|candles/[A-Z0-9._&-]+)"
     r"|institutional/big-shark/selector"
     r"|paper/(?:readiness|automation|trade-reports(?:\.xlsx)?)"
     r"|technical/multi-strategy/validation/status"
@@ -44,6 +44,8 @@ WRITE = frozenset(
     {
         "/reports/scan",
         "/workbench/ema-pivot-basket",
+        "/workbench/ema-pivot-basket/jobs",
+        "/workbench/ema-pivot-basket/jobs/control",
         "/reports/backtest",
         "/reports/backtest-queue/start",
         "/paper/open",
@@ -172,7 +174,7 @@ def workbench_routes(core_app, streamlit_app, bundle=None):
         raise
 
     async def scanner(_request):
-        return RedirectResponse(ROOT + "/scanner/", status_code=307)
+        return RedirectResponse(ROOT + "/command-centre/", status_code=307)
 
     async def classic(request):
         path = (

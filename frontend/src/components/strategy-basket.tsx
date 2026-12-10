@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { jobActive, type BasketJob } from "@/lib/trading-desk";
+import TradePlan from "./trade-plan";
 import { money } from "@/lib/model";
 import { Facts } from "./ui/data-table";
 import { useWorkspace } from "./workspace-state";
@@ -11,15 +14,18 @@ type Candidate = {
   symbol: string; name?: string; status: string; entry?: number; exit?: number; stop_reference?: number;
   second_exit?: number; final_exit?: number; ltp?: number | null; ltp_at?: string | null;
   reason?: string; first_target_r?: number; pivot?: number; pivot_name?: string | null; signal_close?: number;
-  rsi?: number; volume?: number; volume_ma20?: number; volume_multiple?: number | null;
+  ema20?: number; ema50?: number; rsi?: number; volume?: number; volume_ma20?: number; volume_multiple?: number | null;
   rsi_passed?: boolean; volume_passed?: boolean;
 };
 type SavedRun = { id: string; scope: Scope; rows: Candidate[] };
 const price = (value?: number | null) => value == null ? "—" : money(value);
 
 export default function StrategyBasket() {
-  const { read } = useWorkspace();
-  const current = useRef<AbortController | null>(null);
+  const { read, notify } = useWorkspace();
+  const priorJob = useRef<BasketJob | undefined>(undefined);
+  const [job, setJob] = useState<BasketJob>();
+  const [filter, setFilter] = useState("setups");
+  const [plan, setPlan] = useState<Candidate>();
   const [runId, setRunId] = useState("");
   const [previous, setPrevious] = useState<SavedRun>();
   const [loadingSaved, setLoadingSaved] = useState(true);
@@ -29,58 +35,50 @@ export default function StrategyBasket() {
   const [running, setRunning] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
-    const controller = new AbortController();
-    void read<{ active?: SavedRun; completed?: SavedRun }>("workbench/ema-pivot-basket/saved", { signal: controller.signal })
-      .then(saved => {
+    const controller = new AbortController(); let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const [saved, currentJob] = await Promise.all([
+          read<{ active?: SavedRun; completed?: SavedRun }>("workbench/ema-pivot-basket/saved", { signal: controller.signal }),
+          read<BasketJob>("workbench/ema-pivot-basket/jobs", { signal: controller.signal }),
+        ]);
         if (controller.signal.aborted) return;
-        const run = saved.active ?? saved.completed;
+        setJob(currentJob); setRunning(jobActive(currentJob));
+        const matching = [saved.active, saved.completed].find(run => run?.id === currentJob.run_id);
+        const run = currentJob.run_id ? matching : saved.active ?? saved.completed;
+        if (!run && currentJob.run_id) { setRunId(currentJob.run_id); setScope(currentJob.scope); setRows([]); }
+        if (priorJob.current?.run_id === currentJob.run_id && priorJob.current?.status !== currentJob.status && currentJob.status === "completed") notify("Basket scan completed. Review the saved setups.");
+        priorJob.current = currentJob;
         if (run) { setRunId(run.id); setScope(run.scope); setRows(run.rows); }
         if (saved.completed) setPrevious(saved.completed);
-      })
-      .catch(failure => { if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Saved basket unavailable."); })
-      .finally(() => { if (!controller.signal.aborted) setLoadingSaved(false); });
-    return () => { controller.abort(); current.current?.abort(); };
-  }, [read]);
+        setError(currentJob.error ?? "");
+      } catch (failure) { if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Basket progress unavailable."); }
+      finally {
+        if (!controller.signal.aborted) { setLoadingSaved(false); timer = setTimeout(poll, 4000); }
+      }
+    }
+    void poll(); return () => { controller.abort(); clearTimeout(timer); };
+  }, [read, notify]);
 
   async function scan(resume = false, sendToPaper = false) {
-    if (current.current) return;
-    const controller = new AbortController();
-    current.current = controller;
-    const id = resume ? runId : crypto.randomUUID();
-    setRunId(id); setShowPrevious(false);
-    if (!resume) {
-      setRows([]); setScope(undefined);
-    }
-    setRunning(true); setError("");
+    setError("");
     try {
-      const response = resume && scope ? scope : await read<Scope>("workbench/ema-pivot-basket", { signal: controller.signal });
-      setScope(response);
-      const updated = resume ? [...rows] : [];
-      for (let offset = updated.length; offset < response.count && !controller.signal.aborted; offset += response.page_size) {
-        const params = new URLSearchParams({
-          revision: response.revision, candle_at: response.candle_at, offset: String(offset), run_id: id,
-        });
-        if (offset === 0 && sendToPaper) params.set("send_to_paper", "true");
-        const batch = await read<{rows: Candidate[]}>(`workbench/ema-pivot-basket?${params}`, {
-          method: "POST", body: "{}", signal: controller.signal,
-        });
-        updated.push(...batch.rows);
-        if (!controller.signal.aborted) setRows([...updated]);
-      }
-      if (updated.length === response.count && updated.some(row => row.status !== "unavailable") && !controller.signal.aborted) {
-        setPrevious({ id, scope: response, rows: updated });
-      }
-    } catch (failure) {
-      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Basket scan failed.");
-    } finally {
-      if (current.current === controller) {
-        current.current = null;
-        setRunning(false);
-      }
-    }
+      const result = await read<BasketJob>(resume ? "workbench/ema-pivot-basket/jobs/control" : "workbench/ema-pivot-basket/jobs", {
+        method: "POST", body: JSON.stringify(resume ? { run_id: job?.run_id, action: "resume" } : { request_id: crypto.randomUUID(), send_to_paper: sendToPaper }),
+      });
+      setJob(result); setRunning(jobActive(result)); setShowPrevious(false);
+      if (!resume) { setRunId(result.run_id ?? ""); setRows([]); setScope(result.scope); }
+    } catch (failure) { setError(failure instanceof Error ? failure.message : "Unable to queue basket scan."); }
+  }
+  async function pause() {
+    try {
+      const result = await read<BasketJob>("workbench/ema-pivot-basket/jobs/control", { method: "POST", body: JSON.stringify({ run_id: job?.run_id, action: "pause" }) });
+      setJob(result); setRunning(false);
+    } catch (failure) { setError(failure instanceof Error ? failure.message : "Unable to pause scan."); }
   }
   const visible = showPrevious && previous ? previous.rows : rows;
   const selected = visible.filter(row => ["wait", "candidate"].includes(row.status));
+  const displayed = visible.filter(row => filter === "all" || (filter === "setups" ? ["wait", "candidate"].includes(row.status) : filter === "filtered" ? ["ema_filtered", "momentum_filtered"].includes(row.status) : row.status === filter));
   const unavailable = visible.filter(row => row.status === "unavailable");
   const stages = {
     ema: visible.filter(row => row.status === "momentum_filtered" || row.rsi != null).length,
@@ -94,14 +92,15 @@ export default function StrategyBasket() {
     <section className="panel streak-catalog">
       <p>EMA20 must be above EMA50, with the daily close within 8% above EMA20. RSI-14 must be between 50 and 70 and rising or above its 5-bar average. Require bullish signed volume above 1.2× the prior 20-day average and a positive 5-day signed-volume sum.</p>
       <p>Enter on a bounce or breakout at yearly S1, P or R1 with at least 1.5R to the first target. Use the tighter valid EMA50 or pivot support for the protective stop and a 3.5% risk-sizing floor. Book half at the first target and the rest at the next, or exit the full position when only R3 remains. Heavy selling below EMA20 also triggers an exit.</p>
-      <p className="muted">Kite requests start at least 3.25 seconds apart for this scan. Batches are saved on the server. Keep this page open to continue scanning and resume from the last saved batch after reopening.</p>
+      <p className="muted">Scans run in the background. You can close this page and return later. Progress is saved after every batch and recovered after a service restart. Pause takes effect after the in-flight batch.</p>
       <p>Scan and send to paper queues qualifying setups from the completed scan. Paper entries require at least ₹100, NIFTY 50 above its daily EMA50, and index RSI-14 above 48. After booking half, the remaining paper stop moves to entry + 0.30%.</p>
       <div className="paper-tabs">
         <button className="button primary" disabled={running || loadingSaved} onClick={() => void scan(false, true)}>Scan and send to paper</button>
         <button className="button" disabled={running || loadingSaved} onClick={() => void scan()}>Scan only</button>
-        {scope && !running && rows.length < scope.count && <button className="button" onClick={() => void scan(true)}>Resume scan</button>}
-        {running && <button className="button" onClick={() => current.current?.abort()}>Stop scanning</button>}
+        {job && ["paused", "failed"].includes(job.status) && <button className="button" onClick={() => void scan(true)}>Resume background scan</button>}
+        {running && <button className="button" onClick={() => void pause()}>Pause after this batch</button>}
       </div>
+      {job?.run_id && <div className="basket-job-banner" role="status"><strong>{jobActive(job) ? "Scanning in the background" : `Background scan · ${job.status}`}</strong><span>{job.offset} / {job.scope?.count ?? "—"} stocks saved</span><progress value={job.offset} max={job.scope?.count ?? 1} aria-label="Background basket progress" /><small>You can leave this page. <Link href="/command-centre">Follow it in Command Centre →</Link></small></div>}
       {scope && <div role="status"><Facts label="Scan progress" rows={[
         ["Stocks evaluated", `${rows.length} / ${scope.count}`],
         ["Candidates", rows.filter(row => row.status === "candidate").length],
@@ -130,7 +129,9 @@ export default function StrategyBasket() {
       </section>}
       {selected.some(row => row.reason === "Yearly R1–R3 or second support unavailable at this price") &&
         <p className="muted">Saved results use the earlier pivot summary. A fresh scan will show the available levels and specific blockers.</p>}
-      {!!selected.length && <div className="table-scroll paper-ledger-scroll" tabIndex={0} role="region" aria-label="Scrollable strategy basket results"><table className="paper-ledger">
+      <div className="basket-filter"><label>Show stocks <select value={filter} onChange={event => setFilter(event.target.value)}><option value="setups">Qualifying and waiting setups</option><option value="candidate">Candidates</option><option value="wait">Waiting for a trade plan</option><option value="filtered">Filtered by indicators</option><option value="unavailable">Unavailable data</option><option value="all">All evaluated stocks</option></select></label><span>{displayed.length} stocks shown</span></div>
+      <div className="basket-stock-cards">{displayed.map(row => <article className="basket-stock-card" key={row.symbol}><div className="section-line"><div><strong>{row.symbol}</strong><small>{row.name}</small></div><span className={`small-tag ${row.status === "candidate" ? "positive" : "warning"}`}>{row.status === "candidate" ? "Qualified" : row.status === "wait" ? "Trade plan waiting" : row.status === "unavailable" ? "Data unavailable" : "Filtered"}</span></div><div className="basket-card-values"><div><small>Signal close</small><strong>{price(row.signal_close ?? row.entry)}</strong></div><div><small>RSI14 · 50–70 + momentum</small><strong>{row.rsi?.toFixed(2) ?? "—"}</strong></div><div><small>Volume · above 1×</small><strong>{row.volume_multiple?.toFixed(2) ?? "—"}×</strong></div></div><p>{row.status === "candidate" ? "EMA, RSI, volume and trade plan passed. Paper admission is checked separately." : row.reason ?? "Indicator conditions have not passed."}</p><details><summary>Why this decision?</summary><div className="basket-card-values"><div><small>EMA20</small><strong>{price(row.ema20)}</strong></div><div><small>EMA50</small><strong>{price(row.ema50)}</strong></div><div><small>Stop</small><strong>{price(row.stop_reference)}</strong></div><div><small>First target</small><strong>{price(row.exit)}</strong></div></div><p className="muted">EMA20 must exceed EMA50; close must be within 8% above EMA20. RSI14 must be 50–70 with momentum. Signed buying volume must exceed 1.2× prior SMA20 with a positive 5-day sum.</p></details>{row.entry != null && <button className="button" onClick={() => setPlan(row)}>View chart & trade plan</button>}</article>)}</div>
+      {!!selected.length && <details className="basket-full-table"><summary>Detailed level table</summary><div className="table-scroll paper-ledger-scroll" tabIndex={0} role="region" aria-label="Scrollable strategy basket results"><table className="paper-ledger">
         <thead><tr>{["Stock", "LTP", "RSI-14", "Volume / MA-20", "Entry pivot", "Signal close", "First target", "Next / Final target", "Stoploss", "R to first target", "Status"].map(label => <th key={label}>{label}</th>)}</tr></thead>
         <tbody>{selected.map(row => <tr key={row.symbol}>
           <th scope="row">{row.symbol}{row.name && row.name !== row.symbol && <small>{row.name}</small>}</th><td title={row.ltp_at ?? undefined}>{price(row.ltp)}</td>
@@ -144,10 +145,11 @@ export default function StrategyBasket() {
           <td>{row.first_target_r == null ? "—" : row.first_target_r.toFixed(2)}</td>
           <td className="basket-status">{row.status === "candidate" ? "Ready for review" : `Wait · ${row.reason ?? "Pivot setup incomplete"}`}</td>
         </tr>)}</tbody>
-      </table></div>}
+      </table></div></details>}
       {!!unavailable.length && <details><summary>Unavailable stock data</summary>
         <table className="tf-facts"><tbody>{unavailable.map(row => <tr key={row.symbol}><th scope="row">{row.symbol}</th><td>{row.reason}</td></tr>)}</tbody></table>
       </details>}
     </section>
+    {plan && <TradePlan row={plan} onClose={() => setPlan(undefined)} />}
   </>;
 }

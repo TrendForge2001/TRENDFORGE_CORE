@@ -1,4 +1,5 @@
 export const views = [
+  "command-centre",
   "scanner",
   "streak-scanners",
   "strategy-basket",

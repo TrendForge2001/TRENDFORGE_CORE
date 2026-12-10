@@ -22,7 +22,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm --prefix frontend ci --no-audit --no-fund
       - run: npm --prefix frontend run typecheck
-      - run: node --test scripts/test_workbench_levels.cjs
+      - run: node --test scripts/test_workbench_levels.cjs scripts/test_trading_desk.cjs
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -80,6 +80,9 @@ jobs:
             services/remote_paper_validation.py tests/test_remote_paper_validation.py
             tests/test_basket_s1_policy.py
             tests/test_basket_open_bands.py
+            services/basket_scan_worker.py services/basket_trade_preview.py
+            tests/test_basket_background.py tests/test_basket_trade_preview.py
+            tests/support/desk_browser_app.py
             scanner/gemini_policy.py tests/test_gemini_strategy_revision.py
             core/admin_contract.py core/disclosed_trades.py core/local_runtime.py
             core/market_timestamp.py core/snapshot_json.py execution/costs.py execution/evidence.py

@@ -47,11 +47,21 @@ def evaluate(bars):
     values, checks = result["indicators"], result["evidence"]
     if not checks["native_indicator_warmup"]:
         return {"status": "unavailable", "reason": "Daily indicator warm-up incomplete"}
+    ema_evidence = {
+        "signal_close": values["close"],
+        "ema20": values["EMA_20"],
+        "ema50": values["EMA_50"],
+    }
     if not checks["ema_trend_and_extension"]:
-        return {"status": "ema_filtered"}
+        return {
+            **ema_evidence,
+            "status": "ema_filtered",
+            "reason": "EMA20 must exceed EMA50 and close must be within 8% above EMA20",
+        }
     volume, average = values["volume"], values["VOL_SMA_20_PREV"]
     close = values["close"]
     item = {
+        **ema_evidence,
         "signal_close": close,
         "rsi": values["RSI_WILDER_14"],
         "volume": volume,
@@ -63,7 +73,22 @@ def evaluate(bars):
         "volume_passed": checks["buying_volume"],
     }
     if not (item["rsi_passed"] and item["volume_passed"]):
-        return {**item, "status": "momentum_filtered"}
+        return {
+            **item,
+            "status": "momentum_filtered",
+            "reason": ". ".join(
+                message
+                for key, message in (
+                    ("rsi_momentum", "RSI must be 50–70 with positive momentum"),
+                    (
+                        "buying_volume",
+                        "Signed volume must exceed 1.2 times prior SMA20 "
+                        "with a positive 5-day sum",
+                    ),
+                )
+                if not checks[key]
+            ),
+        }
     if not pivots.get(bars.index[-1].year):
         return {
             **item,
