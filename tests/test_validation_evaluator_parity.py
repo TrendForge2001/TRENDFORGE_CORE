@@ -7,12 +7,12 @@ from backtest.multi_strategy_backtest_engine import MultiStrategyBacktestEngine
 from backtest.technical_realistic_engine import TechnicalRealisticBacktestEngine
 from indicators.indicator_engine import IndicatorEngine
 from scanner.ema_pivot_setups import EMA_PIVOT_SETUPS
-from scanner.netvol_ema_rsi_pivot import STRATEGY_ID as NET_VOLUME_ID
 from scanner.multi_strategy_engine import (
     CONFIRMATION_ONLY,
     REVIEW_REQUIRED,
     MultiStrategyEngine,
 )
+from scanner.netvol_ema_rsi_pivot import STRATEGY_ID as NET_VOLUME_ID
 from scanner.strategy_registry import list_strategies
 from tests.support.research_candles import SyntheticMarket
 

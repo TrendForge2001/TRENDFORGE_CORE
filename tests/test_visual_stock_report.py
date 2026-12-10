@@ -14,6 +14,9 @@ from providers.company_report_provider import parse_company_page
 from services.stock_report_service import StockReportService, news_rows
 from webapp.stock_report_document import document
 
+# Frozen v18 report/queue/replay contracts; active Net Volume is tested separately.
+pytestmark = pytest.mark.usefixtures("previous_net_volume_catalog")
+
 NOW = datetime(2026, 11, 22, 18, tzinfo=ZoneInfo("Asia/Kolkata"))
 HTML = """<h1>Example &amp; Company</h1><ul id="top-ratios">
 <li><span class="name">Market Cap</span>₹<span class="number">1,02,097</span>Cr.</li>

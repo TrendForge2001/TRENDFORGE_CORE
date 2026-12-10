@@ -112,7 +112,7 @@ def test_scanner_mode_updates_history_before_first_submission(monkeypatch):
     assert not app.exception
     path, request = client.calls[-1]
     assert path == "/reports/scan" and request["horizon"] == "short_term"
-    assert request["strategy_id"] == "tf_swing_ema20_50_rsi_volume"
+    assert request["strategy_id"] == "tf_netvol_ema_rsi_pivot"
     assert "execute_paper" not in request
     assert request["period"] == strategy_profile("swing").default_period
 
@@ -166,10 +166,8 @@ def test_failed_new_request_clears_previous_result_instead_of_showing_stale_succ
     button(app, label).click().run(timeout=15)
     assert not app.exception and not app.success
     if name == "technical_scanner.py":
-        assert len(app.dataframe) == 2
-        assert "Registered entry conditions" in app.dataframe[0].value.columns
-        assert "source_url" in app.dataframe[1].value.columns
-        assert all("signal" not in item.value.columns for item in app.dataframe)
+        # Net Volume has no unrelated public-template reference tables.
+        assert not app.dataframe
     else:
         assert not app.dataframe
     with pytest.raises(KeyError):
@@ -378,8 +376,7 @@ def test_stale_intraday_short_selection_is_replaced_by_weekly_scanner(monkeypatc
     assert not app.exception
     path, payload = client.calls[-1]
     assert (
-        path == "/reports/scan"
-        and payload["strategy_id"] == "tf_swing_ema20_50_rsi_volume"
+        path == "/reports/scan" and payload["strategy_id"] == "tf_netvol_ema_rsi_pivot"
     )
     assert payload["horizon"] == "short_term" and "execute_paper" not in payload
 

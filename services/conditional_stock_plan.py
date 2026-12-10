@@ -100,6 +100,12 @@ def conditional_plan(candles, *, horizon):
 
 def display_plan(report):
     approved = report.get("trade_plan") or {}
+    if (
+        report.get("strategy_provenance", {}).get("strategy_id")
+        == "tf_netvol_ema_rsi_pivot"
+        or report.get("technical", {}).get("strategy_id") == "tf_netvol_ema_rsi_pivot"
+    ):
+        return approved
     entry, stop = number(approved.get("entry")), number(approved.get("stop_reference"))
     targets = [number(value) for value in approved.get("targets", [])]
     if entry and stop and 0 < stop < entry and any(v and v > entry for v in targets):

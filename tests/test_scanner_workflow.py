@@ -30,6 +30,9 @@ from services.scanner_workflow_export import (
     profitability,
 )
 
+# Frozen v18 report/queue/replay contracts; active Net Volume is tested separately.
+pytestmark = pytest.mark.usefixtures("previous_net_volume_catalog")
+
 STRATEGY = "tf_swing_ema20_50_rsi_volume"
 OWNER = "synthetic-owner-password-for-workflow-tests"
 

@@ -23,6 +23,7 @@ LEVELS = {"P": 99, "S1": 95, "S2": 91, "S3": 87, "R1": 113, "R2": 122, "R3": 136
 def queue(book, *, paper=True, candle_at=None):
     scope = {
         "count": 2,
+        "universe": "NIFTY 500",
         "basket_policy_version": basket_paper_plan.VERSION,
         "candle_at": candle_at or _expected_bar(NOW, "1d").date().isoformat(),
         "paper_requested_at": (NOW - timedelta(minutes=10)).isoformat()
@@ -90,7 +91,7 @@ def test_handoff_opens_qualifying_paper_position_once_and_restores_exits(
             scanner=None,
         )
     result = basket_paper_handoff.status(repo, None)
-    assert result["status"] == "executed", result
+    assert result["status"] == "executed", str(result)
     assert result["opened_symbols"] == ["CANDIDATE"]
     assert book.repository.count() == 1
     paper = book.paper.runtime
@@ -100,7 +101,7 @@ def test_handoff_opens_qualifying_paper_position_once_and_restores_exits(
     restarted = PaperTradingRuntime(trades=book.repository)
     assert restarted.restore_open() == 1
     position = restarted.portfolio.positions["CANDIDATE"]
-    assert position.strategy_id == basket_paper_plan.STRATEGY_ID
+    assert position.strategy_id == basket_paper_plan.ACTIVE_STRATEGY_ID
     assert position.paper_plan["partial_taken"]
     assert position.stoploss == pytest.approx(position.average_price * 1.003)
     prior = pd.Series({"close": 100})

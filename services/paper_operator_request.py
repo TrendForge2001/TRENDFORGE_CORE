@@ -102,6 +102,7 @@ def _request(raw, now):
         or not re.fullmatch(r"[a-f0-9]{32}", value["id"])
         or value["action"]
         not in {
+            "start_net_volume_paper",
             "validate_then_start",
             "review_validation",
             "retry_failed_validation",
@@ -219,6 +220,36 @@ async def run_paper_operator_request(
             return
         if auto.get("enabled") is True:
             record("already_enabled", automation_enabled=True)
+            return
+        if command["action"] == "start_net_volume_paper":
+            from scanner.netvol_ema_rsi_pivot import STRATEGY_ID
+
+            required = {
+                "authenticated_reads",
+                "kite_authenticated",
+                "storage_verified",
+                "paper_runtime_ready",
+                "kill_switch_off",
+                "automation_worker_running",
+                "quote_exit_monitor_running",
+                "strategy_exit_monitor_enabled",
+                "monitors_without_error",
+                "paper_only",
+            }
+            missing = sorted(name for name in required if checks.get(name) is not True)
+            if missing:
+                record("net_volume_start_blocked", failed_checks=missing)
+                return
+            automation.configure(
+                True,
+                universe="NIFTY 500",
+                symbols=None,
+                strategy_ids=[STRATEGY_ID],
+                admission_mode="net_volume",
+                confirm_render_executor=True,
+                expected_control_generation=generation,
+            )
+            record("net_volume_started", automation_enabled=True)
             return
         request = {
             "universes": [scope["universe"]],

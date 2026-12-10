@@ -11,32 +11,58 @@ from services.big_shark_confirmation import evaluate_daily, refresh_confirmation
 from services.big_shark_portfolio import read_portfolio
 from tests.test_big_shark_activity import NOW, trade
 from tests.test_big_shark_portfolio import workbook
-from tests.test_vwma_yearly_research import execution_frame, history
+from tests.test_vwma_yearly_research import history
+
+
+def net_volume_frame():
+    row = dict(
+        close=112,
+        open=109,
+        low=108,
+        volume=160,
+        EMA_20=108,
+        EMA_50=105,
+        RSI_WILDER_14=60,
+        RSI_SMA_5=57,
+        VOL_SMA_20_PREV=100,
+        NET_VOLUME=160,
+        NET_VOLUME_SUM_5=210,
+        FIB_YEAR_S1=90,
+        FIB_YEAR_P=100,
+        FIB_YEAR_R1=110,
+        FIB_YEAR_R2=125,
+        FIB_YEAR_R3=140,
+    )
+    return pd.DataFrame(
+        [{**row, "close": 107, "RSI_WILDER_14": 58}, row],
+        index=pd.DatetimeIndex(["2026-03-02", "2026-03-04"], tz="Asia/Kolkata"),
+    )
 
 
 def test_fresh_daily_buy_and_separate_sell_rule(monkeypatch):
-    frame = execution_frame().iloc[:2].copy()
+    frame = net_volume_frame()
     frame.index = pd.DatetimeIndex(["2026-03-02", "2026-03-04"], tz="Asia/Kolkata")
     monkeypatch.setattr(
-        "services.big_shark_confirmation.prepare_daily", lambda *a, **kw: frame
+        "services.big_shark_confirmation.netvol.prepare", lambda *a, **kw: frame
     )
     now = datetime(2026, 3, 4, 12, tzinfo=UTC)
     assert evaluate_daily(frame, now=now)["price_signal"] == "BUY"
     frame.loc[frame.index[-1], "RSI_WILDER_14"] = 49
     frame.loc[frame.index[-1], "close"] = 90
+    frame.loc[frame.index[-1], "NET_VOLUME"] = -160
     assert evaluate_daily(frame, now=now)["price_signal"] == "SELL_EXIT"
     assert evaluate_daily(frame, now=NOW)["price_signal"] == "STALE_DATA"
 
 
 @pytest.mark.parametrize(
-    "column,value", [("RSI_WILDER_14", 76), ("volume", 1600), ("VWMA_20", 105)]
+    "column,value", [("RSI_WILDER_14", 76), ("NET_VOLUME", 120), ("EMA_20", 100)]
 )
 def test_failed_daily_buy_check_stays_wait(monkeypatch, column, value):
-    frame = execution_frame().iloc[:2].copy()
+    frame = net_volume_frame()
     frame.index = pd.DatetimeIndex(["2026-03-02", "2026-03-04"], tz="Asia/Kolkata")
     frame.loc[frame.index[-1], column] = value
     monkeypatch.setattr(
-        "services.big_shark_confirmation.prepare_daily", lambda *a, **kw: frame
+        "services.big_shark_confirmation.netvol.prepare", lambda *a, **kw: frame
     )
     assert (
         evaluate_daily(frame, now=datetime(2026, 3, 4, 12, tzinfo=UTC))["price_signal"]
@@ -171,3 +197,22 @@ def test_first_import_replaces_empty_picker_and_submits_current_snapshot(monkeyp
         "Data Coverage",
         "Disclosure Time",
     }.issubset(app.dataframe[0].value.columns)
+
+
+def test_fresh_cached_confirmation_from_retired_rule_is_not_reused():
+    from services.big_shark_activity import latest_completed_session
+
+    snapshot = read_portfolio(workbook())
+    stamp = latest_completed_session(NOW).isoformat() + "T15:30:00+05:30"
+    snapshot["signals"][0].update(
+        technical_confirmation="BUY_CONFIRMED",
+        technical_evidence={
+            "rule": "big-shark-daily-confirmation-v1",
+            "bar_closed_at": stamp,
+        },
+    )
+    assert (
+        activity_view(snapshot, now=NOW)["signals"][0]["technical_confirmation"]
+        == "STALE_DATA"
+    )
+    assert snapshot["signals"][0]["technical_confirmation"] == "BUY_CONFIRMED"

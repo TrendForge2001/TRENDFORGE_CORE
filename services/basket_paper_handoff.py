@@ -85,6 +85,7 @@ def deliver(repository, auto_entry, quotes, *, now, stopped_at, guard, scanner):
     blocked = (
         "basket_rules_changed_rescan_required"
         if scope.get("basket_policy_version") != basket_paper_plan.VERSION
+        or scope.get("universe") != "NIFTY 500"
         else "signal_expired"
         if session != scope["candle_at"]
         else "incomplete_scan_coverage"
@@ -141,7 +142,7 @@ def deliver(repository, auto_entry, quotes, *, now, stopped_at, guard, scanner):
         eligible.append(
             {
                 "symbol": row["symbol"],
-                "strategy_id": basket_paper_plan.STRATEGY_ID,
+                "strategy_id": basket_paper_plan.ACTIVE_STRATEGY_ID,
                 "strategy_name": "EMA 20/50 · Net Volume · Yearly Fibonacci Basket",
                 "strategy_source": "strategy_basket",
                 "source_scan_run_id": run["id"],

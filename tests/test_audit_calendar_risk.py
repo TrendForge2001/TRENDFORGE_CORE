@@ -269,6 +269,7 @@ def test_current_public_rsi_contract_is_wilder_and_matches_independent_recursion
     np.testing.assert_allclose(output.iloc[14:], expected, rtol=0, atol=1e-12)
 
 
+@pytest.mark.usefixtures("previous_net_volume_catalog")
 def test_render_validation_caps_provider_batches_without_dropping_symbols(
     paper_book, monkeypatch
 ):

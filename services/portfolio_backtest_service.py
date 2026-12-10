@@ -61,10 +61,9 @@ class PortfolioBacktestService:
             VERSION as APPROVED_VERSION,
         )
         from scanner.gemini_policy import SWING as GEMINI_SWING
+        from scanner.netvol_ema_rsi_pivot import STRATEGY_ID as NETVOL_ID
         from scanner.vwma_yearly import STRATEGY_ID as VWMA_YEARLY_ID
         from scanner.weekly_floor import STRATEGY_ID as WEEKLY_FLOOR_ID
-
-        from scanner.netvol_ema_rsi_pivot import STRATEGY_ID as NETVOL_ID
 
         net_volume = strategy_id == NETVOL_ID
         approved = active(strategy_id)
@@ -170,7 +169,9 @@ class PortfolioBacktestService:
                 period=f"{fetch_days(local_now(now), period, profile.interval)}d"
                 if approved
                 else "5y"
-                if net_volume or vwma_yearly or (shared_annual and profile.interval == "1d")
+                if net_volume
+                or vwma_yearly
+                or (shared_annual and profile.interval == "1d")
                 else period,
                 interval=profile.interval,
             )
@@ -198,11 +199,15 @@ class PortfolioBacktestService:
                         from backtest.netvol_pivot_engine import prepare_execution
                         from scanner.weekly_floor import local_now
 
-                        frame = prepare_execution(completed, weekly=mode == "positional", now=now)
+                        frame = prepare_execution(
+                            completed, weekly=mode == "positional", now=now
+                        )
                         cutoff = local_now(now) - pd.DateOffset(years=int(period[0]))
                         frame = frame.loc[frame.index >= cutoff]
                         if not frame["signal_FIB_YEAR_P"].notna().any():
-                            raise ValueError("Complete previous-year pivot history is required")
+                            raise ValueError(
+                                "Complete previous-year pivot history is required"
+                            )
                         required = set(frame.columns)
                     elif vwma_yearly:
                         from scanner.vwma_yearly import prepare_daily
@@ -325,7 +330,9 @@ class PortfolioBacktestService:
                 from backtest.vwma_yearly_engine import VwmaYearlyBacktestEngine
 
                 engine = VwmaYearlyBacktestEngine()
-            signal_interval = "1wk" if net_volume and mode == "positional" else profile.interval
+            signal_interval = (
+                "1wk" if net_volume and mode == "positional" else profile.interval
+            )
             simulation = engine.run(
                 aligned,
                 strategy_id=strategy_id,
@@ -391,7 +398,10 @@ class PortfolioBacktestService:
             },
         }
         if net_volume:
-            result["engine"] = {"name": "NetVolumePivotBacktestEngine", "version": engine.VERSION}
+            result["engine"] = {
+                "name": "NetVolumePivotBacktestEngine",
+                "version": engine.VERSION,
+            }
             result["parameters"].update(
                 signal_interval=signal_interval,
                 execution_interval="1d",

@@ -28,8 +28,12 @@ def effective_modes(values=None):
 
 
 def require_entry_scope(strategy_id, *, mode, horizon=None, allow_research=False):
-    from scanner.strategy_registry import get_strategy
+    from scanner.strategy_registry import get_strategy, list_strategies
 
+    if strategy_id not in {row["strategy_id"] for row in list_strategies()}:
+        raise ValueError(
+            "This strategy is retired; only Net Volume accepts new scans and entries"
+        )
     definition = get_strategy(strategy_id)
     if (
         definition.get("implementation_status") == "gemini_research_only"

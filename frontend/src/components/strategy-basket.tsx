@@ -88,7 +88,7 @@ export default function StrategyBasket() {
   };
   const priorMomentumEvidenceMissing = visible.some(row => row.status === "momentum_filtered" && row.rsi_passed == null);
   return <>
-    <header className="page-heading"><div><h1>Strategy Basket</h1><p>Nifty Total Market · Daily EMA 20/50, Net Volume and yearly Fibonacci pivots</p></div></header>
+    <header className="page-heading"><div><h1>Strategy Basket</h1><p>NIFTY 500 · Daily EMA 20/50, Net Volume and yearly Fibonacci pivots</p></div></header>
     <section className="panel streak-catalog">
       <p>EMA20 must be above EMA50, with the daily close within 8% above EMA20. RSI-14 must be between 50 and 70 and rising or above its 5-bar average. Require bullish signed volume above 1.2× the prior 20-day average and a positive 5-day signed-volume sum.</p>
       <p>Enter on a bounce or breakout at yearly S1, P or R1 with at least 1.5R to the first target. Use the tighter valid EMA50 or pivot support for the protective stop and a 3.5% risk-sizing floor. Book half at the first target and the rest at the next, or exit the full position when only R3 remains. Heavy selling below EMA20 also triggers an exit.</p>
@@ -109,7 +109,7 @@ export default function StrategyBasket() {
         ["Constituents", scope.stale_membership ? "Cached membership" : "NSE membership"],
       ]} /></div>}
       {error && <p role="alert" className="negative">{error}</p>}
-      {scope && scope.basket_policy_version !== "ema-net-volume-pivot-basket-paper-v5" && <p className="warning">Saved results use earlier pivot rules. Start a fresh scan to apply the Net Volume strategy.</p>}
+      {scope && scope.basket_policy_version !== "ema-net-volume-pivot-basket-paper-v6-nifty500" && <p className="warning">Saved results use earlier pivot rules. Start a fresh scan to apply the Net Volume strategy.</p>}
       {scope && !running && rows.length < scope.count && <p className="warning">Partial results. {scope.count - rows.length} stocks remain unevaluated.</p>}
       {previous && previous.id !== runId && <button className="button" onClick={() => setShowPrevious(!showPrevious)}>
         {showPrevious ? "Show current scan" : "Show last completed basket"}

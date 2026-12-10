@@ -14,6 +14,10 @@ from services.execution_report import validate_result
 from services.portfolio_backtest_service import PortfolioBacktestService
 from services.technical_trading_service import TechnicalTradingService
 
+# Frozen historical strategy replay; current choices are Net Volume only.
+pytestmark = pytest.mark.usefixtures("previous_net_volume_catalog")
+
+
 NOW = pd.Timestamp("2026-11-15T17:00:00+05:30")
 
 

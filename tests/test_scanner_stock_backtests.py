@@ -16,7 +16,7 @@ def snapshot(mode="swing"):
     return {
         "status": "completed",
         "mode": mode,
-        "strategy_id": "tf_swing_ema20_50_rsi_volume"
+        "strategy_id": "tf_netvol_ema_rsi_pivot"
         if mode == "swing"
         else "tf_intraday_ema9_20_momentum",
         "period": "2y",

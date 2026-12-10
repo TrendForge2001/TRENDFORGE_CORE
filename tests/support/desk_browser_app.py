@@ -9,13 +9,14 @@ import pandas as pd
 
 from api import workbench_router as routes
 from core.workbench_web import workbench_routes
+from services import basket_paper_plan
 from services import ema_pivot_basket as basket
 from tests.support import paper_browser_app as base
 
 base.state["enabled"] = True
 members = [
     {"symbol": name, "name": name}
-    for name in ["BRITANNIA", "SUNFLAG", *[f"TEST{i:03d}" for i in range(749)]]
+    for name in ["BRITANNIA", "SUNFLAG", *[f"TEST{i:03d}" for i in range(498)]]
 ]
 routes._stock_list_catalog = lambda: SimpleNamespace(
     load=lambda _: {"members": members}
@@ -91,6 +92,30 @@ def scan(symbols, *args, **kwargs):
 
 
 basket.scan_batch = scan
+synthetic_plan = basket_paper_plan.plan_at_fill(
+    {
+        "policy_version": basket_paper_plan.VERSION,
+        "signal_evidence": scan(["BRITANNIA"])[0]["signal_evidence"],
+    },
+    100,
+)
+base.paper.runtime.open(
+    SimpleNamespace(
+        symbol="NETVOL",
+        side="BUY",
+        quantity=2,
+        price=100,
+        stoploss=synthetic_plan["stoploss"],
+        target2=synthetic_plan["target2"],
+        trade_mode="swing",
+        strategy_id=basket_paper_plan.ACTIVE_STRATEGY_ID,
+        strategy_name="Net Volume",
+        paper_plan=synthetic_plan,
+    ),
+    now=base.NOW,
+)
+
+
 technical = SimpleNamespace(
     repository=SimpleNamespace(db=base.database),
     market_data=SimpleNamespace(candles=candles),

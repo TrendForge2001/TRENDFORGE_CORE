@@ -16,6 +16,10 @@ from services.weekly_floor_research import WeeklyFloorResearch
 from tests import test_weekly_floor_research as weekly_support
 from tests.support.weekly_floor_candles import NOW
 
+# Frozen historical strategy replay; current choices are Net Volume only.
+pytestmark = pytest.mark.usefixtures("previous_net_volume_catalog")
+
+
 technical = weekly_support.technical
 
 

@@ -65,7 +65,9 @@ def horizon_strategies(horizon: str) -> dict[str, dict]:
             continue
         if horizon == "medium_term" and (setup is None or setup.fast != 50):
             continue
-        weekly = strategy_id == WEEKLY_FLOOR_ID or (strategy_id == NETVOL_ID and mode == "positional")
+        weekly = strategy_id == WEEKLY_FLOOR_ID or (
+            strategy_id == NETVOL_ID and mode == "positional"
+        )
         if (
             horizon == "long_term"
             and not weekly

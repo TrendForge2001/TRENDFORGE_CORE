@@ -28,6 +28,9 @@ from services.technical_trading_service import TechnicalTradingService
 from tests.support.weekly_floor_candles import NOW, ExampleMarket, example_history
 from tests.test_research_batches import finish, request
 
+# Frozen historical strategy replay; current choices are Net Volume only.
+pytestmark = pytest.mark.usefixtures("previous_net_volume_catalog")
+
 
 @pytest.fixture
 def technical(tmp_path):

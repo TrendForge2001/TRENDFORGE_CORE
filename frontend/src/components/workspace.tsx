@@ -41,7 +41,6 @@ import { running, useWorkspace, type Launch } from "./workspace-state";
 import { Overlay } from "./ui/overlay";
 import CommandCentre from "./command-centre";
 import Scanner from "./scanner";
-import StreakScanners from "./streak-scanners";
 import StrategyBasket from "./strategy-basket";
 import PaperTools from "./paper-tools";
 import KiteWindow from "./kite-window";
@@ -53,7 +52,6 @@ import { Health, Runs, Strategies } from "./registry";
 const links = [
   { route: "command-centre", label: "Command Centre", icon: LayoutDashboard },
   { route: "scanner", label: "Scanner Workbench", icon: Crosshair },
-  { route: "streak-scanners", label: "Streak Scanners", icon: ListChecks },
   { route: "strategy-basket", label: "Strategy Basket", icon: ListChecks },
   { route: "stocks", label: "Stock Reports", icon: FileChartColumn },
   { route: "backtests", label: "Backtest Lab", icon: FlaskConical },
@@ -631,7 +629,7 @@ export default function Workspace({ view }: { view: View }) {
           {view === "command-centre" ? <CommandCentre /> : view === "scanner" ? (
             <Scanner />
           ) : view === "streak-scanners" ? (
-            <StreakScanners />
+            <StrategyBasket />
           ) : view === "strategy-basket" ? (
             <StrategyBasket />
           ) : view === "stocks" || view === "fundamentals" ? (

@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from core.storage_config import storage_durability_diagnostics
 
 
@@ -16,6 +18,7 @@ def test_durability_is_not_inferred_from_configured_path(tmp_path):
     assert report["durability_verified"] is False
 
 
+@pytest.mark.usefixtures("previous_net_volume_catalog")
 def test_scanner_candle_completeness_and_symbol_errors(tmp_path, monkeypatch):
     from types import SimpleNamespace
 

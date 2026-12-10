@@ -21,11 +21,13 @@ def require_evidence(auto, validation, universe):
     state = validation.get("status")
     if state in {"starting", "running"}:
         raise ResearchStartBlocked(
-            "Research validation is in progress. Paper entries can start after it completes."
+            "Research validation is in progress. Paper entries can start after"
+            " it completes."
         )
     if state in {"failed", "interrupted"}:
         raise ResearchStartBlocked(
-            "Research validation did not complete. Resume or rerun validation before starting paper entries."
+            "Research validation did not complete. Resume or rerun validation "
+            "before starting paper entries."
         )
     account_hash = fingerprint(capture(auto))
     request = validation.get("request") or {}
@@ -41,7 +43,8 @@ def require_evidence(auto, validation, universe):
         or request.get("strategy_ids")
     ):
         raise ResearchStartBlocked(
-            "Complete research validation for the saved universe, active strategies and account policy before starting paper entries."
+            "Complete research validation for the saved universe, active "
+            "strategies and account policy before starting paper entries."
         )
     # Research currently preserves the saved BUY-only account policy. Short
     # availability is a different decision and cannot be inferred from this mode.
@@ -81,12 +84,14 @@ def create(auto, validation, *, universe, symbols=None, strategy_ids=None, now):
                 )
             ):
                 raise ResearchStartBlocked(
-                    "The completed research report is missing validation for an approved strategy."
+                    "The completed research report is missing validation for an "
+                    "approved strategy."
                 )
             pairs.append([key, mode])
     if not pairs:
         raise ResearchStartBlocked(
-            "The selected scope has no approved long strategies for research paper trading."
+            "The selected scope has no approved long strategies for research "
+            "paper trading."
         )
     policy = {
         "version": VERSION,

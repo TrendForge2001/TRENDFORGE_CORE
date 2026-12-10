@@ -1,10 +1,9 @@
 "use client";
 
 import { DataTable, Facts } from "./ui/data-table";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { human, money } from "@/lib/model";
 import { explain } from "@/lib/trading-desk";
-import { useSearchParams } from "next/navigation";
 import { downloadCore, useWorkspace } from "./workspace-state";
 
 type Trade = Record<string, string | number | null>;
@@ -15,7 +14,7 @@ type Snapshot = {
 };
 type Automation = {
   enabled: boolean; worker_running: boolean; blockers: string[]; resume_required?: boolean;
-  phase: string; universe: string; admission_mode: "validated" | "research";
+  phase: string; universe: string; admission_mode: "validated" | "research" | "net_volume";
   assume_short_borrow: boolean;
   target_symbols: string[] | null; target_strategy_ids: string[] | null;
   research_start?: { status: string; processed: number | null; total: number | null; blocker: string | null } | null;
@@ -83,8 +82,6 @@ function Trades({ rows, closed }: { rows: Trade[]; closed: boolean }) {
 
 export default function PaperTools() {
   const { read } = useWorkspace();
-  const query = useSearchParams();
-  const [validation, setValidation] = useState<unknown>();
   const [notice, setNotice] = useState("");
   const [view, setView] = useState<"positions" | "reports" | "readiness">("positions");
   const [period, setPeriod] = useState("all");
@@ -123,7 +120,7 @@ export default function PaperTools() {
     strategy.paper_eligible && !["review_required", "confirmation_only"].includes(strategy.entry_policy),
   );
 
-  async function control(enabled: boolean, allEligible = false) {
+  async function control(enabled: boolean) {
     if (busy || (enabled && (!automation || !confirmed))) return;
     setBusy(true);
     setActionError("");
@@ -132,10 +129,9 @@ export default function PaperTools() {
         method: "PUT",
         body: JSON.stringify(enabled && automation ? {
           enabled: true, confirm_render_executor: true,
-          universe: automation.universe, admission_mode: automation.admission_mode,
-          symbols: automation.target_symbols,
-          strategy_ids: allEligible ? eligible.map(strategy => strategy.strategy_id) : automation.target_strategy_ids,
-          assume_short_borrow: automation.assume_short_borrow,
+          universe: "NIFTY 500", admission_mode: "net_volume",
+          symbols: null, strategy_ids: ["tf_netvol_ema_rsi_pivot"],
+          assume_short_borrow: false,
         } : { enabled: false }),
       });
       setConfirmed(false);
@@ -157,32 +153,33 @@ export default function PaperTools() {
       setBusy(false);
     }
   }
-  function paperEntry(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    void safetyControl("paper/open", {
-      symbol: String(data.get("symbol")).trim().toUpperCase(), side: data.get("side"),
-      quantity: Number(data.get("quantity")), price: Number(data.get("price")),
-      stoploss: Number(data.get("stoploss")), target2: Number(data.get("target2")),
-    });
-  }
   async function inspect(action: () => Promise<void>) {
     setBusy(true); setActionError("");
     try { await action(); }
     catch (error) { setActionError(error instanceof Error ? error.message : "Paper request failed."); }
     finally { setBusy(false); }
   }
-  const canOpen = readiness?.can_open_new_positions === true &&
-    readiness.entry_storage_policy?.entry_allowed === true && readiness.entry_storage_policy.mode !== "blocked";
   const monitor = readiness?.automatic_monitor;
   const researchStart = automation?.research_start;
   const validating = researchStart?.status === "running" || researchStart?.status === "starting";
   const startAllowed = !!automation?.worker_running && !automation.enabled &&
-    !automation.blockers.length && !researchStart?.blocker && readiness?.kill_switch === false &&
+    !automation.blockers.length && readiness?.kill_switch === false &&
     monitor?.running === true && !monitor.last_error && confirmed;
+  const netVolumePosition = (row: Trade) => row.strategy_id === "tf_netvol_ema_rsi_pivot" || String(row.strategy_name ?? "").includes("Net Volume") || String(row.paper_plan_json ?? "").includes("ema-net-volume-pivot-basket-paper-");
+  const positions = snapshot?.portfolio.positions.filter(netVolumePosition) ?? [];
+  const legacyPositions = snapshot?.portfolio.positions.filter(row => !netVolumePosition(row)) ?? [];
   return (
     <>
       <header className="page-heading"><div><h1>Paper Trading</h1><p>Positions, closed fills and strategy automation.</p></div></header>
+      <section className="panel streak-catalog" aria-label="Net Volume paper strategy">
+        <h2>Net Volume · NIFTY 500</h2>
+        <label htmlFor="paper-strategy">Paper strategy</label>
+        <select id="paper-strategy" value="tf_netvol_ema_rsi_pivot" onChange={() => {}}><option value="tf_netvol_ema_rsi_pivot">Net Volume · Daily EMA 20/50 · Yearly Fibonacci</option></select>
+        <p>Daily NIFTY 500 scans feed this paper position window. Targets, stops, fresh quotes, index regime and account limits are checked before each fill. Weekly signals remain available for research.</p>
+        {automation && !automation.enabled && <label><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} /> Confirm the PC executor is stopped and use the Render paper book</label>}
+        <div className="paper-tabs"><button className="button primary" disabled={busy || !startAllowed} onClick={() => void control(true)}>Start Net Volume paper</button><button className="button" disabled={busy || !automation?.enabled} onClick={() => void control(false)}>Stop Net Volume entries</button><button className="button" disabled={busy} onClick={() => void safetyControl("workbench/ema-pivot-basket/jobs", {request_id: crypto.randomUUID(), send_to_paper: true})}>Scan NIFTY 500 and queue paper</button></div>
+        <p className="muted">Automatic daily scans continue in the background while enabled. Stop blocks new entries; existing positions remain monitored.</p>
+      </section>
       <nav className="paper-tabs" aria-label="Paper trading views">
         {([["positions", "Open positions"], ["reports", "Trade reports"], ["readiness", "Strategy readiness"]] as const).map(([key, label]) => (
           <button type="button" key={key} className="button" aria-pressed={view === key} onClick={() => setView(key)}>{label}</button>
@@ -192,19 +189,12 @@ export default function PaperTools() {
       <section className="execution-banner" aria-label="Paper execution state"><h2>{automation == null ? "Execution status unavailable" : !automation.enabled ? "Paper automation is off" : automation.blockers.length ? "Automation on · new entries are waiting" : "Automation on · monitoring qualifying entries"}</h2><p>Signals, queued candidates and filled positions are separate stages. No new entry is guaranteed until quote, market-hour and account checks pass.</p>{!!automation?.blockers.length && <ul>{automation.blockers.map(reason => <li key={reason}>{explain(reason)}</li>)}</ul>}{automation?.basket_handoff && <p>Basket: {human(automation.basket_handoff.status)} · {automation.basket_handoff.candidate_count ?? 0} candidates · {automation.basket_handoff.opened_count ?? 0} positions opened.</p>}{automation?.basket_handoff?.rejections?.map(row => <p key={row.symbol}><strong>{row.symbol}</strong> · {row.reasons.map(explain).join(" ")}</p>)}</section>
       <section className="panel streak-catalog">
         {view === "positions" && snapshot && <>
-          <Facts label="Paper position totals" rows={[["Open positions", snapshot.portfolio.positions.length], ["Unrealised P&L", money(snapshot.portfolio.unrealized_pnl)], ["Lifetime realised P&L", money(snapshot.portfolio.realized_pnl)]]} />
-          <Trades rows={snapshot.portfolio.positions} closed={false} />
-          <details open={query.has("review_symbol")}><summary>Supervised paper entry</summary>
-            <form className="tf-native-form" onSubmit={paperEntry}>
-              <label>NSE symbol <input name="symbol" defaultValue={query.get("review_symbol") ?? ""} required /></label>
-              <label>Paper side <select name="side"><option>BUY</option><option>SHORT</option></select></label>
-              <label>Quantity <input name="quantity" type="number" min={1} defaultValue={1} required /></label>
-              <label>Simulated entry <input name="price" type="number" min=".01" step="any" required /></label>
-              <label>Stoploss <input name="stoploss" type="number" min={0} step="any" defaultValue={0} /></label>
-              <label>Target <input name="target2" type="number" min={0} step="any" defaultValue={0} /></label>
-              <div><button className="button" disabled={busy || !canOpen}>Open paper position</button></div>
-            </form>
-          </details>
+          <section aria-label="Net Volume positions">
+            <h2>Net Volume positions</h2>
+            <Facts label="Net Volume position totals" rows={[["Open Net Volume positions", positions.length], ["Net Volume unrealised P&L", money(positions.reduce((sum, row) => sum + Number(row.unrealized_pnl ?? row.pnl ?? 0), 0))], ["Account lifetime realised P&L", money(snapshot.portfolio.realized_pnl)]]} />
+            <Trades rows={positions} closed={false} />
+          </section>
+          {!!legacyPositions.length && <details><summary>Existing positions · exits only ({legacyPositions.length})</summary><p>These positions keep their recorded protective exits. New entries use Net Volume only.</p><Trades rows={legacyPositions} closed={false} /></details>}
         </>}
         {view === "reports" && <>
           <label htmlFor="paper-report-period">Trade report period</label>
@@ -249,7 +239,6 @@ export default function PaperTools() {
             ])} />
           </details>}
           {Object.keys(monitor?.quote_issues ?? {}).length > 0 && <DataTable label="Quote issues by symbol" value={monitor?.quote_issues} />}
-          {automation && !automation.enabled && <label><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} /> Confirm the PC executor is stopped and use the Render paper book</label>}
           {!!eligible.length && <details><summary>Eligible paper strategies ({eligible.length})</summary>
             <Facts label="Eligible paper strategies" rows={eligible.map(strategy => [
               strategy.name, automation?.enabled && (automation.target_strategy_ids == null ||
@@ -258,19 +247,16 @@ export default function PaperTools() {
           </details>}
           <div className="paper-tabs">
             <button type="button" className="button primary" disabled={busy || !startAllowed || !eligible.length}
-              onClick={() => void control(true, true)}>{eligible.length ? `Start all ${eligible.length} eligible strategies` : "Start all eligible strategies"}</button>
-            <button type="button" className="button" disabled={busy || !startAllowed} onClick={() => void control(true)}>Start saved strategy scope</button>
+              onClick={() => void control(true)}>Start Net Volume paper</button>
+            <button type="button" className="button" disabled={busy || !startAllowed} onClick={() => void control(true)}>Start Net Volume scope</button>
             <button type="button" className="button" disabled={busy} onClick={() => void control(false)}>Stop paper automation</button>
             <button type="button" className="button" disabled={busy || readiness?.kill_switch === true} onClick={() => void safetyControl("paper/kill-switch", { enabled: true })}>Activate kill switch</button>
             <button type="button" className="button" disabled={busy} onClick={() => void safetyControl("paper/monitor/tick")}>Run quote monitor</button>
             <button type="button" className="button" disabled={busy} onClick={() => void safetyControl("paper/strategy-monitor/tick")}>Run strategy exit monitor</button>
           </div>
           <div className="paper-tabs">
-            <button className="button" disabled={busy || !automation || automation.enabled || validating || !eligible.length} onClick={() => void safetyControl("technical/multi-strategy/validation/run", { universes: [automation?.universe], modes: [...new Set(eligible.flatMap(strategy => strategy.modes))], source: "all", limit: null, chunk_size: 5 })}>Validate saved strategies</button>
-            <button className="button" disabled={busy} onClick={() => void inspect(async () => setValidation(await read("technical/multi-strategy/validation/status")))}>Check validation progress</button>
             <button className="button" disabled={busy || readiness?.kill_switch !== true} onClick={() => void safetyControl("paper/kill-switch", { enabled: false })}>Release kill switch</button>
           </div>
-          {validation != null && <DataTable label="Strategy validation" value={validation} />}
         </>}
         {busy && <p role="status">Updating paper tools…</p>}
         {notice && <p role="status">{notice}</p>}

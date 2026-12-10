@@ -15,6 +15,9 @@ from services.weekly_floor_research import WeeklyFloorResearch
 from tests import test_weekly_floor_research as support
 from tests.support.weekly_floor_candles import NOW, ExampleMarket
 
+# Frozen v18 report/queue/replay contracts; active Net Volume is tested separately.
+pytestmark = pytest.mark.usefixtures("previous_net_volume_catalog")
+
 technical = support.technical
 
 

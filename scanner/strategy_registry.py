@@ -19,7 +19,7 @@ from scanner.weekly_floor import STRATEGY_ID as WEEKLY_FLOOR_ID
 
 # Indicator corrections invalidate historical promotion evidence as well as
 # strategy edits. Existing paper positions retain their exit-only lineage.
-REGISTRY_VERSION = "strategy-v18-ema-swing-volume-pivots"
+REGISTRY_VERSION = "strategy-v19-net-volume-only"
 
 
 @dataclass(frozen=True, slots=True)
@@ -827,7 +827,20 @@ _SUSPENDED_BY_ID = {
     if item.modes == ("intraday",) or item.direction == "SHORT"
 }
 STRATEGIES = tuple(item for item in STRATEGIES if item.strategy_id not in _SUSPENDED_BY_ID)
-_BY_ID = {**_SUSPENDED_BY_ID, **{item.strategy_id: item for item in STRATEGIES}}
+# The owner selected Net Volume as the sole active strategy. Keep former
+# definitions privately available for restoring and closing existing positions.
+_RETIRED_BY_ID = {
+    item.strategy_id: replace(item, paper_eligible=False,
+                             implementation_status="suspended_strategy")
+    for item in STRATEGIES if item.strategy_id != NETVOL_ID
+}
+STRATEGIES = tuple(
+    replace(item, paper_eligible=True, implementation_status="dedicated_paper",
+            notes=(*item.notes, "Daily NIFTY 500 paper execution uses the Net Volume basket. Weekly signals remain research only."))
+    for item in STRATEGIES if item.strategy_id == NETVOL_ID
+)
+_BY_ID = {**_SUSPENDED_BY_ID, **_RETIRED_BY_ID,
+          **{item.strategy_id: item for item in STRATEGIES}}
 
 # UI choices are separate from historical definitions and exit-only lineage.
 # The owner retired all older scanner choices on 14 November 2026.

@@ -203,6 +203,7 @@ def test_restart_restores_monitorable_positions_without_enabling_entries(ledger)
     assert paper.can_open_new_positions is False
 
 
+@pytest.mark.usefixtures("previous_net_volume_catalog")
 def test_new_paper_rules_and_registry_identity_survive_restart_and_close(ledger, swing):
     from scanner.approved_strategies import evaluate
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 
-# Route unit tests inject local services. Production boundary tests enable auth explicitly.
+# Route tests inject local services; production boundary tests enable auth.
 os.environ.setdefault("TRENDFORGE_API_AUTH_REQUIRED", "false")
 
 import pandas as pd
@@ -103,8 +103,8 @@ def annual_v10_policy(monkeypatch, request):
     """Historical v10 annual-policy regression contract before horizon v11."""
     import backtest.multi_strategy_backtest_engine as backtests
     import scanner.multi_strategy_engine as engine
-    import scanner.strategy_registry as registry
     import scanner.strategy_horizons as horizons
+    import scanner.strategy_registry as registry
 
     monkeypatch.setattr(horizons, "HORIZONS", horizons.HISTORICAL_HORIZONS)
     if hasattr(request.module, "HORIZONS"):
@@ -125,13 +125,14 @@ def annual_v10_policy(monkeypatch, request):
 
 @pytest.fixture
 def previous_horizon_scope(monkeypatch):
-    """Replay pre-Gemini rules; current scope and revised execution have separate coverage."""
+    """Replay pre-Gemini rules; current admission is covered separately."""
     import scanner.approved_strategies as approved
+
     monkeypatch.setattr(approved, "VERSION", approved.EMA_VERSION)
-    import scanner.strategy_registry as registry
-    import scanner.strategy_horizons as horizons
-    import scanner.strategy_scope as scope
     import scanner.multi_strategy_engine as engine
+    import scanner.strategy_horizons as horizons
+    import scanner.strategy_registry as registry
+    import scanner.strategy_scope as scope
 
     definitions = registry._PRE_GEMINI_STRATEGIES
     monkeypatch.setattr(registry, "STRATEGIES", definitions)
@@ -146,3 +147,40 @@ def previous_horizon_scope(monkeypatch):
     monkeypatch.setattr(engine, "STRATEGIES", definitions)
     monkeypatch.setattr(horizons, "HORIZONS", horizons.HISTORICAL_HORIZONS)
     monkeypatch.setattr(scope, "PAUSED_HORIZONS", frozenset())
+
+
+@pytest.fixture
+def previous_net_volume_catalog(monkeypatch):
+    """Freeze v18 catalog for legacy policy, arithmetic and recovery regressions.
+
+    Current public choices and new-entry boundaries are verified separately by
+    test_net_volume_only.py. This fixture does not change the production catalog.
+    """
+    import scanner.multi_strategy_engine as engine
+    import scanner.strategy_horizons as horizons
+    import scanner.strategy_registry as registry
+    import services.stock_report_service as reports
+
+    definitions = tuple(
+        row
+        for row in registry._PRE_SCOPE_STRATEGIES
+        if row.modes != ("intraday",) and row.direction != "SHORT"
+    )
+    choices = frozenset(row.strategy_id for row in definitions)
+    monkeypatch.setattr(registry, "STRATEGIES", definitions)
+    monkeypatch.setattr(
+        registry,
+        "_BY_ID",
+        {**registry._SUSPENDED_BY_ID, **{row.strategy_id: row for row in definitions}},
+    )
+    monkeypatch.setattr(registry, "SCANNER_CHOICE_IDS", choices)
+    monkeypatch.setattr(engine, "STRATEGIES", definitions)
+    monkeypatch.setattr(horizons, "SCANNER_CHOICE_IDS", choices)
+    monkeypatch.setattr(
+        reports,
+        "DEFAULTS",
+        {
+            "short_term": "tf_swing_ema20_50_rsi_volume",
+            "long_term": "tf_long_ema100_200",
+        },
+    )

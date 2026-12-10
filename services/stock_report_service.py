@@ -23,8 +23,8 @@ from services.stock_report_rules import readable_rules
 LOG = logging.getLogger(__name__)
 TZ = ZoneInfo("Asia/Kolkata")
 DEFAULTS = {
-    "short_term": "tf_swing_ema20_50_rsi_volume",
-    "long_term": "tf_long_ema100_200",
+    "short_term": "tf_netvol_ema_rsi_pivot",
+    "long_term": "tf_netvol_ema_rsi_pivot",
 }
 
 
@@ -433,7 +433,10 @@ class StockReportService:
             "strategy": readable_rules(definition, settings["horizon"]),
             "price": {
                 "value": close,
-                "basis": "Last completed daily close",
+                "basis": "Last completed weekly close"
+                if settings["strategy_id"] == "tf_netvol_ema_rsi_pivot"
+                and settings["interval"] == "1wk"
+                else "Last completed daily close",
                 "bar_date": candles[-1]["date"] if candles else None,
                 "source": self.market_label,
             },

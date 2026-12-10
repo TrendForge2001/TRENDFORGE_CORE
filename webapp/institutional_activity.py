@@ -129,11 +129,11 @@ def render_trade_import(client):
 def render_daily_confirmation(client, snapshot, *, horizon="short_term"):
     with st.expander("Check daily technical confirmation"):
         st.caption(
-            "Completed daily Kite candles only. BUY requires price > VWMA20 > "
-            "VWMA50, RSI14 55–75, volume ≥1.5× SMA20 and a fresh yearly Fibonacci "
-            "R1/R2/R3 breakout. SELL/EXIT requires RSI14 <50 and a fresh VWMA20 "
-            "or yearly support breakdown. Annual levels use the previous completed "
-            "year. This confirms matching activity; it does not submit an order."
+            "Completed daily Net Volume confirmation: EMA20 above EMA50, "
+            "close within 8% above EMA20, RSI14 50–70 with momentum, signed "
+            "buying volume above 1.2× prior SMA20 and a positive five-day sum. "
+            "Require an S1/P/R1 bounce or breakout with 1.5R target room. "
+            "Heavy selling below EMA20 is an exit signal. This submits no order."
         )
         choices = [r["symbol"] for r in snapshot.get("signals", []) if r.get("symbol")]
         scope = hashlib.sha256("|".join(choices).encode()).hexdigest()[:12]

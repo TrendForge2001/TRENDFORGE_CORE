@@ -169,19 +169,19 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
         OPEN_BANDS_VERSION as BASKET_VERSION,
     )
     from services.basket_paper_plan import (
-        STRATEGY_ID as BASKET_ID,
+        STRATEGY_IDS as BASKET_IDS,
     )
     from services.basket_paper_plan import (
         VERSION as NETVOL_BASKET_VERSION,
     )
 
     equal_basket = (
-        plan.get("strategy_id") == BASKET_ID
+        plan.get("strategy_id") in BASKET_IDS
         and plan.get("policy_version") == BASKET_VERSION
         and plan.get("position_sizing") == "equal_capital"
     )
     netvol_basket = (
-        plan.get("strategy_id") == BASKET_ID
+        plan.get("strategy_id") in BASKET_IDS
         and plan.get("policy_version") == NETVOL_BASKET_VERSION
     )
     if netvol_basket:

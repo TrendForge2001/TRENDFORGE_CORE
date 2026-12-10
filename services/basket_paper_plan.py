@@ -3,13 +3,16 @@
 from scanner.vwma_yearly import entry_plan, participation, stop_conditions
 
 STRATEGY_ID = "tf_ema20_50_yearly_pivot_basket"
-NAME = "EMA 20/50 · Yearly Fibonacci Basket"
+ACTIVE_STRATEGY_ID = "tf_netvol_ema_rsi_pivot"
+STRATEGY_IDS = {STRATEGY_ID, ACTIVE_STRATEGY_ID}
+NAME = "EMA 20/50 · Net Volume · Yearly Fibonacci"
 LEGACY_VERSION = "ema-yearly-pivot-basket-paper-v1"
 S1_VERSION = "ema-yearly-pivot-basket-paper-v2-s1"
 OPEN_BANDS_VERSION = "ema-yearly-pivot-basket-paper-v3-open-bands"
 NET_VOLUME_V4 = "ema-net-volume-pivot-basket-paper-v4"
-VERSION = "ema-net-volume-pivot-basket-paper-v5"
-NET_VOLUME_VERSIONS = {NET_VOLUME_V4, VERSION}
+NET_VOLUME_V5 = "ema-net-volume-pivot-basket-paper-v5"
+VERSION = "ema-net-volume-pivot-basket-paper-v6-nifty500"
+NET_VOLUME_VERSIONS = {NET_VOLUME_V4, NET_VOLUME_V5, VERSION}
 SUPPORTED_VERSIONS = {
     LEGACY_VERSION,
     S1_VERSION,
@@ -259,10 +262,10 @@ def net_volume_plan(evidence, price, version):
     partial = plan["partial_target"] is not None
     return {
         **plan,
-        "strategy_id": STRATEGY_ID,
+        "strategy_id": ACTIVE_STRATEGY_ID if version == VERSION else STRATEGY_ID,
         "policy_version": version,
         "post_partial_stop": price * PARTIAL_STOP_MULTIPLIER
-        if partial and version == VERSION
+        if partial and version in {NET_VOLUME_V5, VERSION}
         else None,
         "signal_evidence": evidence,
         "mode": "swing",

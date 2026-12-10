@@ -1,8 +1,9 @@
 """Paper service recovery keeps entry locks and emergency exits independent."""
+
 from __future__ import annotations
 
-from datetime import datetime
 import json
+from datetime import datetime
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
@@ -12,8 +13,10 @@ from database.database import Database
 from database.migrations import settings, trade_history
 from database.repositories.trade_repository import TradeRepository
 from services.paper_trading_runtime import PaperTradingRuntime
-from services.paper_trading_service import PaperTradingKillSwitchError, PaperTradingService
-
+from services.paper_trading_service import (
+    PaperTradingKillSwitchError,
+    PaperTradingService,
+)
 
 MARKET_TIME = datetime(2026, 9, 18, 14, 0, tzinfo=ZoneInfo("Asia/Kolkata"))
 SECRET = "PAPER_CONTROL_SECRET_MUST_NOT_APPEAR"
@@ -26,7 +29,8 @@ def configure_production(monkeypatch, path):
     # This is policy integration using a temporary file, not a claim that /tmp
     # passed a real persistent-mount or cloud-restart acceptance check.
     monkeypatch.setattr(
-        "core.paper_storage_policy.storage_health", lambda: {"verified_persistent": True},
+        "core.paper_storage_policy.storage_health",
+        lambda: {"verified_persistent": True},
     )
 
 
@@ -45,13 +49,22 @@ def service_for(database):
 
 def order(symbol="TCS"):
     return SimpleNamespace(
-        symbol=symbol, side="BUY", quantity=1, price=1000.0,
-        stoploss=900.0, target2=1200.0, trade_mode="swing",
-        strategy_id="test_strategy", strategy_name="Fixture strategy",
+        symbol=symbol,
+        side="BUY",
+        quantity=1,
+        price=1000.0,
+        stoploss=900.0,
+        target2=1200.0,
+        trade_mode="swing",
+        strategy_id="test_strategy",
+        restoring=True,  # A previously recorded book, not a new strategy entry.
+        strategy_name="Fixture strategy",
     )
 
 
-def test_persisted_kill_recovers_positions_and_preserves_exits_when_storage_blocks(monkeypatch, tmp_path):
+def test_persisted_kill_recovers_positions_and_preserves_exits_when_storage_blocks(
+    monkeypatch, tmp_path
+):
     path = tmp_path / "paper.db"
     configure_production(monkeypatch, path)
     with Database(str(path)) as database:
@@ -70,7 +83,8 @@ def test_persisted_kill_recovers_positions_and_preserves_exits_when_storage_bloc
         assert recovered.restore_open() == 2
         assert recovered.can_open_new_positions is False
         monkeypatch.setattr(
-            "core.paper_storage_policy.storage_health", lambda: {"verified_persistent": False},
+            "core.paper_storage_policy.storage_health",
+            lambda: {"verified_persistent": False},
         )
         assert recovered.health()["entry_storage_policy"]["mode"] == "blocked"
         with pytest.raises(PaperTradingKillSwitchError):
@@ -80,7 +94,10 @@ def test_persisted_kill_recovers_positions_and_preserves_exits_when_storage_bloc
         target_exit = recovered.monitor({"TCS": 1200.0}, now=MARKET_TIME)
         assert target_exit["closed"][0]["reason"] == "TARGET"
         strategy_exit = recovered.close_strategy_exit(
-            "INFY", 1100.0, exit_signal="SELL", now=MARKET_TIME,
+            "INFY",
+            1100.0,
+            exit_signal="SELL",
+            now=MARKET_TIME,
         )
         assert strategy_exit["closed"]["reason"] == "STRATEGY_EXIT"
         assert recovered.runtime.trades.open_trades() == []
@@ -89,7 +106,9 @@ def test_persisted_kill_recovers_positions_and_preserves_exits_when_storage_bloc
 
 
 @pytest.mark.parametrize("failure", ["corrupt", "unreadable"])
-def test_unreadable_kill_state_locks_entries_with_safe_health_and_logs(monkeypatch, tmp_path, caplog, failure):
+def test_unreadable_kill_state_locks_entries_with_safe_health_and_logs(
+    monkeypatch, tmp_path, caplog, failure
+):
     path = tmp_path / "paper.db"
     configure_production(monkeypatch, path)
     with Database(str(path)) as database:
@@ -115,7 +134,10 @@ def test_unreadable_kill_state_locks_entries_with_safe_health_and_logs(monkeypat
         assert health["kill_switch"] is True
         assert health["can_open_new_positions"] is False
         assert health["kill_switch_storage"]["status"] == "unavailable"
-        assert health["entry_storage_policy"]["reason"] == "kill_control_storage_unavailable"
+        assert (
+            health["entry_storage_policy"]["reason"]
+            == "kill_control_storage_unavailable"
+        )
         reference = health["kill_switch_storage"]["reference"]
         assert len(reference) == 12
         assert reference in caplog.text
@@ -128,7 +150,9 @@ def test_unreadable_kill_state_locks_entries_with_safe_health_and_logs(monkeypat
 
 
 @pytest.mark.parametrize("already_killed", [False, True])
-def test_failed_kill_write_stays_locked_and_reports_unavailable(monkeypatch, tmp_path, already_killed):
+def test_failed_kill_write_stays_locked_and_reports_unavailable(
+    monkeypatch, tmp_path, already_killed
+):
     path = tmp_path / "paper.db"
     configure_production(monkeypatch, path)
     with Database(str(path)) as database:
@@ -143,7 +167,10 @@ def test_failed_kill_write_stays_locked_and_reports_unavailable(monkeypatch, tmp
         assert health["runtime_kill_switch"] is True
         assert health["kill_switch_storage"]["status"] == "unavailable"
         assert health["can_open_new_positions"] is False
-        assert health["entry_storage_policy"]["reason"] == "kill_control_storage_unavailable"
+        assert (
+            health["entry_storage_policy"]["reason"]
+            == "kill_control_storage_unavailable"
+        )
         row = database.fetchone(
             "SELECT value FROM settings WHERE key = ?",
             (PaperTradingRuntime.KILL_SWITCH_SETTING,),
@@ -151,7 +178,9 @@ def test_failed_kill_write_stays_locked_and_reports_unavailable(monkeypatch, tmp
         assert (row["value"] if row else None) == ("true" if already_killed else None)
 
 
-def test_clear_keeps_memory_kill_until_database_commit_is_visible(monkeypatch, tmp_path):
+def test_clear_keeps_memory_kill_until_database_commit_is_visible(
+    monkeypatch, tmp_path
+):
     path = tmp_path / "paper.db"
     configure_production(monkeypatch, path)
     with Database(str(path)) as database:
@@ -166,7 +195,12 @@ def test_clear_keeps_memory_kill_until_database_commit_is_visible(monkeypatch, t
             assert service.runtime_kill_switch is True
             result = original_save(enabled)
             with Database(str(path)) as independent_reader:
-                assert PaperTradingRuntime(trades=TradeRepository(independent_reader)).load_kill_switch() is False
+                assert (
+                    PaperTradingRuntime(
+                        trades=TradeRepository(independent_reader)
+                    ).load_kill_switch()
+                    is False
+                )
             assert service.runtime_kill_switch is True
             calls.append(enabled)
             return result

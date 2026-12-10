@@ -576,6 +576,21 @@ from scanner.approved_strategies import APPROVED_IDS, active as approved_active,
 _EVALUATORS.update({key: (lambda p, c, x, key=key: approved_evaluate(p, c, x, key)) for key in APPROVED_IDS})
 
 
+def _net_volume(previous, current, context):
+    from scanner.netvol_ema_rsi_pivot import signal_rows
+
+    result = signal_rows(previous, current, weekly=context.interval == "1wk", tick=context.tick_size)
+    checks = result["evidence"]
+    return {**result, "strategy_id": "tf_netvol_ema_rsi_pivot", "status": "evaluated",
+            "score": _score(checks), "checks": checks,
+            "passed_checks": [key for key, value in checks.items() if value],
+            "failed_checks": [key for key, value in checks.items() if not value],
+            "risk": result.get("entry_plan") or {}}
+
+
+_EVALUATORS["tf_netvol_ema_rsi_pivot"] = _net_volume
+
+
 def requires_review(key):
     return key in REVIEW_REQUIRED and not approved_active(key)
 

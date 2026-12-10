@@ -522,12 +522,11 @@ class TechnicalTradingService:
             raise TechnicalTradingValidationError(
                 "Paper execution cannot be requested from a read-only report"
             )
+        from scanner import netvol_ema_rsi_pivot as netvol
         from scanner.annual_exit_policy import AFFECTED
         from scanner.approved_strategies import active
         from scanner.vwma_yearly import STRATEGY_ID as VWMA_YEARLY_ID
         from scanner.weekly_floor import STRATEGY_ID as WEEKLY_FLOOR_ID
-
-        from scanner import netvol_ema_rsi_pivot as netvol
 
         is_netvol = strategy_id == netvol.STRATEGY_ID
         approved = active(strategy_id)
@@ -618,7 +617,9 @@ class TechnicalTradingService:
                         "At least 60 completed candles are required"
                     )
                 if is_netvol:
-                    frame = netvol.prepare(completed, weekly=weekly_netvol, now=observed_now)
+                    frame = netvol.prepare(
+                        completed, weekly=weekly_netvol, now=observed_now
+                    )
                 elif vwma_yearly:
                     from scanner.vwma_yearly import prepare_daily
 
@@ -662,7 +663,12 @@ class TechnicalTradingService:
                     now=observed_now,
                 )
                 data_block_reason = block_reason
-                if is_netvol or vwma_yearly or shared_annual or strategy_id in EMA_PIVOT_SETUPS:
+                if (
+                    is_netvol
+                    or vwma_yearly
+                    or shared_annual
+                    or strategy_id in EMA_PIVOT_SETUPS
+                ):
                     block_reason = "research_next_candle_execution_not_paper_enabled"
                 eligible = bool(
                     signal["signal"] in {"BUY", "SELL"}
@@ -732,7 +738,8 @@ class TechnicalTradingService:
                             if signal["signal"] == "EXIT"
                             else {}
                         ),
-                        "research_setup": is_netvol or vwma_yearly
+                        "research_setup": is_netvol
+                        or vwma_yearly
                         or shared_annual
                         or strategy_id in EMA_PIVOT_SETUPS,
                         "fundamentals_used": False,

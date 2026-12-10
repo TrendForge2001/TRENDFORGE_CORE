@@ -14,7 +14,7 @@ def is_approved(plan):
         plan.get("policy_version") in rules.SUPPORTED_VERSIONS
         or (
             plan.get("policy_version") in basket.SUPPORTED_VERSIONS
-            and plan.get("strategy_id") == basket.STRATEGY_ID
+            and plan.get("strategy_id") in basket.STRATEGY_IDS
         )
     )
 
@@ -22,7 +22,7 @@ def is_approved(plan):
 def from_signal(key, plan, entry):
     if not is_approved(plan) or plan.get("strategy_id") != key:
         raise ValueError("Approved rule execution plan required")
-    if key == basket.STRATEGY_ID:
+    if key in basket.STRATEGY_IDS:
         return basket.plan_at_fill(plan, entry)
     source = plan.get("signal_evidence")
     if not isinstance(source, dict) or not source.get("signal_at"):
@@ -44,7 +44,7 @@ def from_signal(key, plan, entry):
 def validate(key, plan, *, entry, stop, target, mode, restoring=False):
     from services.approved_admission import economics
 
-    is_basket = key == basket.STRATEGY_ID
+    is_basket = key in basket.STRATEGY_IDS
     current_version = basket.VERSION if is_basket else rules.VERSION
     if not restoring and (
         not isinstance(plan, dict) or plan.get("policy_version") != current_version
@@ -148,7 +148,7 @@ def advance(runtime, symbol, previous, row):
         if plan.get("last_candle_at") and stamp <= pd.Timestamp(plan["last_candle_at"]):
             return None
         plan["stoploss"] = position.stoploss
-        if position.strategy_id == basket.STRATEGY_ID:
+        if position.strategy_id in basket.STRATEGY_IDS:
             reason = basket.closed_exit(previous, row, plan)
         else:
             context = rules.context_for(
@@ -185,7 +185,9 @@ def observe_opening(runtime, symbol, previous, current):
             return plan["pending_exit_reason"]
         if pd.Timestamp(current.name).date() < pd.Timestamp(position.entry_at).date():
             return None
-        if plan.get("policy_version") not in basket.NET_VOLUME_VERSIONS and rules.opening_exit(
+        if plan.get(
+            "policy_version"
+        ) not in basket.NET_VOLUME_VERSIONS and rules.opening_exit(
             previous, current, plan
         ):
             plan["pending_exit_reason"] = "RSI_GAP_OPEN_EXIT"

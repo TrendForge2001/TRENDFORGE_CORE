@@ -927,8 +927,10 @@ def definition(item):
     if n == 3:
         entry = (
             "RSI14 above 60 and Nifty 50 above EMA50. Fresh EMA20/50 bullish crossover "
-            "with at least 2x prior 60-session volume, or above 3x with EMA20 above EMA50, "
-            "a bullish close above both EMAs and rising RSI. Fill within 1% above both signal EMAs."
+            "with at least 2x prior 60-session volume, or above 3x with EMA20 "
+            "above EMA50, "
+            "a bullish close above both EMAs and rising RSI. Fill within 1% "
+            "above both signal EMAs."
         )
     updated = replace(
         item,
@@ -992,10 +994,12 @@ def definition(item):
         return replace(
             updated,
             exit_rules=(
-                "Exit on a bearish close below EMA20 with RSI14 below 50 and volume above the prior 60-session average.",
+                "Exit on a bearish close below EMA20 with RSI14 below 50 and "
+                "volume above the prior 60-session average.",
             ),
             target_rules=(
-                "Take half at the first higher weekly Fibonacci pivot; trail the remainder on EMA20 toward the next pivot.",
+                "Take half at the first higher weekly Fibonacci pivot; trail the "
+                "remainder on EMA20 toward the next pivot.",
             ),
             stoploss_rules=(
                 "Protect below the fill at the closest weekly Fibonacci pivot.",

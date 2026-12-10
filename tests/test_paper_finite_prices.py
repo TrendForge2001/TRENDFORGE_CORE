@@ -43,6 +43,8 @@ def order(symbol="TCS", **overrides):
         "stoploss": 95.0,
         "target2": 110.0,
     }
+    if overrides.get("strategy_id") == "test_strategy":
+        values["restoring"] = True  # Model the existing synthetic position lineage.
     return SimpleNamespace(**{**values, **overrides})
 
 

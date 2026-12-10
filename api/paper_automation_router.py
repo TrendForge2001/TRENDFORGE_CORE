@@ -16,7 +16,7 @@ from services.strategy_paper_reporting import StrategyPaperReporting
 class AutomationControl(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: StrictBool
-    admission_mode: Literal["validated", "research"] = "validated"
+    admission_mode: Literal["validated", "research", "net_volume"] = "validated"
     universe: Literal["NIFTY 100", "NIFTY 200", "NIFTY 500"] = "NIFTY 500"
     symbols: list[str] | None = Field(
         default=None, min_length=1, max_length=MAX_SCAN_SYMBOLS
@@ -60,9 +60,7 @@ def paper_automation_router(
         except ValueError:
             raise HTTPException(
                 422,
-                f"Invalid paper target: choose up to {MAX_SCAN_SYMBOLS} stocks "
-                "from the selected Nifty validation universe "
-                "and executable source strategies",
+                "Choose Net Volume with the full NIFTY 500 long-only paper scope.",
             ) from None
         except Exception:
             raise HTTPException(

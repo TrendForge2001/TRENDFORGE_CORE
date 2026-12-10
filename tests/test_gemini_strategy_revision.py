@@ -15,7 +15,7 @@ from tests.test_approved_horizon_strategies import pair
 
 
 @pytest.fixture(autouse=True)
-def frozen_gemini_revision(monkeypatch):
+def frozen_gemini_revision(monkeypatch, previous_net_volume_catalog):
     monkeypatch.setattr(rules, "VERSION", policy.VERSION)
 
 

@@ -4,42 +4,32 @@ from datetime import UTC, datetime
 
 import pandas as pd
 
-from scanner.portfolio_policy import number
-from scanner.vwma_yearly import LEVELS, prepare_daily
+from scanner import netvol_ema_rsi_pivot as netvol
 from services.big_shark_activity import activity_view
 from services.technical_trading_service import TechnicalTradingService
 
-RULE = "big-shark-daily-confirmation-v1"
+RULE = "big-shark-net-volume-confirmation-v2"
 
 
 def evaluate_daily(frame, *, now):
-    daily = prepare_daily(frame, now=now)
-    current, previous = daily.iloc[-1], daily.iloc[-2]
+    daily = netvol.prepare(frame, weekly=False, now=now)
+    result = netvol.signal(daily, weekly=False, tick=0.05)
+    current = daily.iloc[-1]
     stamp = pd.Timestamp(daily.index[-1])
-    close_at = stamp.normalize() + pd.Timedelta(hours=15, minutes=30)
-    values = {
-        key: number(current.get(key))
-        for key in (
-            "close",
-            "volume",
-            "VWMA_20",
-            "VWMA_50",
-            "RSI_WILDER_14",
-            "VOL_SMA_20",
-            *("FIB_YEAR_" + name for name in LEVELS),
-        )
-    }
     common = {
         "rule": RULE,
-        "bar_closed_at": close_at.isoformat(),
+        "strategy_id": netvol.STRATEGY_ID,
+        "bar_closed_at": (
+            stamp.normalize() + pd.Timedelta(hours=15, minutes=30)
+        ).isoformat(),
         "checked_at": now.astimezone(UTC).isoformat(),
-        "indicators": values,
+        "indicators": result["indicators"],
     }
-    if any(v is None for v in values.values()):
+    if not result["evidence"]["native_indicator_warmup"]:
         return {
             **common,
             "price_signal": "NO_DATA",
-            "reason": "Insufficient indicators or previous-year coverage",
+            "reason": "Insufficient Net Volume indicators or previous-year coverage",
         }
     if TechnicalTradingService._execution_block_reason(daily, mode="swing", now=now):
         return {
@@ -47,44 +37,14 @@ def evaluate_daily(frame, *, now):
             "price_signal": "STALE_DATA",
             "reason": "Latest completed daily session is missing",
         }
-    c, pc = values["close"], number(previous.get("close"))
-    w20, w50 = values["VWMA_20"], values["VWMA_50"]
-    pw20 = number(previous.get("VWMA_20"))
-    rsi = values["RSI_WILDER_14"]
-    same_year = current.name.year == previous.name.year
-    resistance = [
-        name
-        for name in ("R1", "R2", "R3")
-        if same_year and pc is not None and pc <= values["FIB_YEAR_" + name] < c
-    ]
-    support = [
-        name
-        for name in ("P", "S1", "S2", "S3")
-        if same_year and pc is not None and pc >= values["FIB_YEAR_" + name] > c
-    ]
-    buy = {
-        "close_above_vwma20_above_vwma50": c > w20 > w50,
-        "rsi_55_to_75": 55 <= rsi <= 75,
-        "volume_at_least_1_5_sma20": values["VOL_SMA_20"] > 0
-        and values["volume"] >= 1.5 * values["VOL_SMA_20"],
-        "fresh_yearly_resistance_breakout": bool(resistance),
-    }
-    sell = {
-        "rsi_below_50": rsi < 50,
-        "fresh_vwma20_or_yearly_support_breakdown": bool(support)
-        or (None not in (pc, pw20) and pc >= pw20 and c < w20),
-    }
     return {
         **common,
-        "price_signal": "BUY"
-        if all(buy.values())
-        else "SELL_EXIT"
-        if all(sell.values())
-        else "WAIT",
-        "buy_checks": buy,
-        "sell_checks": sell,
-        "crossed_resistance": resistance,
-        "crossed_support": support,
+        "price_signal": "SELL_EXIT" if result["signal"] == "EXIT" else result["signal"],
+        "buy_checks": result["evidence"],
+        "sell_checks": {"heavy_selling_below_ema20": netvol.distribution_exit(current)},
+        "entry_plan": result.get("entry_plan"),
+        "crossed_resistance": [],
+        "crossed_support": [],
     }
 
 

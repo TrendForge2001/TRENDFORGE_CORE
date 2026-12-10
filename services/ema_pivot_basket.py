@@ -11,29 +11,19 @@ from scanner import netvol_ema_rsi_pivot as netvol
 from scanner.portfolio_policy import number
 from services.streak_scans import FIELDS, IST, _bars, _expected_bar
 
-UNIVERSE = "NIFTY TOTAL MARKET"
+UNIVERSE = "NIFTY 500"
 BATCH_SIZE = 5
 
 
 def snapshot(catalog):
-    try:
-        membership = catalog.load(UNIVERSE)
-    except (RuntimeError, ValueError):
-        # NSE defines Total Market as these two disjoint indices.
-        parts = [catalog.load(name) for name in ("NIFTY 500", "NIFTY MICROCAP 250")]
-        membership = {
-            "members": [row for part in parts for row in part["members"]],
-            "stale": any(part.get("stale") for part in parts),
-        }
+    membership = catalog.load(UNIVERSE)
     rows = membership["members"]
     names = {row["symbol"]: row.get("name") or row["symbol"] for row in rows}
     config = INDEX_CONFIGS[UNIVERSE]
     symbols = sorted(names)
     count = len(symbols)
     if count != len(rows) or not config.minimum_count <= count <= config.maximum_count:
-        raise ValueError(
-            "Nifty Total Market constituent coverage is incomplete or invalid"
-        )
+        raise ValueError("NIFTY 500 constituent coverage is incomplete or invalid")
     revision = hashlib.sha256(",".join(symbols).encode()).hexdigest()
     return names, revision, bool(membership.get("stale"))
 

@@ -64,7 +64,9 @@ def activity_view(snapshot, *, now=None):
                 checked_bar = datetime.fromisoformat(bar).astimezone(TZ).date()
             except (ValueError, TypeError):
                 checked_bar = None
-            if checked_bar != expected:
+            from services.big_shark_confirmation import RULE
+
+            if checked_bar != expected or row["technical_evidence"].get("rule") != RULE:
                 row["technical_confirmation"] = "STALE_DATA"
     return snapshot
 

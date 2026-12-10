@@ -221,7 +221,7 @@ def workbench_router(technical_getter, *, quote_getter=None, paper_auto_getter=N
             names, revision, stale = snapshot(_stock_list_catalog())
         except Exception:
             return JSONResponse(
-                {"detail": "Nifty Total Market membership is unavailable from NSE."},
+                {"detail": "NIFTY 500 membership is unavailable from NSE."},
                 status_code=503,
                 headers={"Cache-Control": "no-store"},
             )

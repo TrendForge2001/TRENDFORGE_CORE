@@ -1287,6 +1287,8 @@ def create_app(
             _app.state.strategy_paper_automation_start = {"status": "unavailable"}
 
         basket_worker = _app.state.basket_worker
+        if automation is not None:
+            automation.basket_worker = basket_worker
         await basket_worker.start()
         from services.kite_session_probe import start_session_probe, stop_session_probe
         from services.research_retry import start_research_retry
@@ -2770,6 +2772,8 @@ def create_app(
 
         try:
             strategy = get_strategy(strategy_id)
+            if strategy.get("implementation_status", "").startswith("suspended_"):
+                raise KeyError("Strategy is retired from the active catalog")
         except KeyError as exc:
             raise HTTPException(
                 status_code=404,

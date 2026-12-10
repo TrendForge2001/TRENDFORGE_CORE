@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 import os
+from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -258,7 +258,6 @@ class StrategyPaperMonitorService:
                 if mode == "intraday":
                     frame = self.scanner._intraday_session_overrides(frame)
                 from scanner.ema_pivot_setups import EMA_PIVOT_SETUPS
-
                 from services.approved_paper_plan import advance, is_approved
 
                 actual = self._positions(self.paper_service).get(symbol)
@@ -268,8 +267,14 @@ class StrategyPaperMonitorService:
                     # Frozen pivots are already in the plan; only native indicators
                     # are needed to monitor an existing approved position.
                     from indicators.approved_strategies import add_native
+                    from services.basket_paper_plan import NET_VOLUME_VERSIONS
 
-                    frame = add_native(frame)
+                    if actual.paper_plan.get("policy_version") in NET_VOLUME_VERSIONS:
+                        from scanner.netvol_ema_rsi_pivot import add_indicators
+
+                        frame = add_indicators(frame)
+                    else:
+                        frame = add_native(frame)
                     if strategy_id in EMA_PIVOT_SETUPS:
                         frame = self.scanner.yearly_references.enrich_approved(
                             frame,

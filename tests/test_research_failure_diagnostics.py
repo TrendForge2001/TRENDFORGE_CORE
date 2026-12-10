@@ -4,6 +4,8 @@ import json
 import os
 from types import SimpleNamespace
 
+import pytest
+
 from database.repositories.research_batches import ResearchBatchRepository
 from providers.market_data_provider import ProviderAuthenticationError
 from services.research_batches import ResearchBatchManager
@@ -12,6 +14,10 @@ from services.research_retry import request_research_retry
 from tests import test_research_batches as support
 
 technical = support.technical
+
+
+# Archived strategy arithmetic/recovery; current admission has separate tests.
+pytestmark = pytest.mark.usefixtures("previous_net_volume_catalog")
 
 
 def test_diagnostic_never_includes_exception_messages_or_locals():

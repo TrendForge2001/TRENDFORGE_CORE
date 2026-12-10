@@ -185,11 +185,11 @@ def test_comparison_summary_does_not_add_separate_account_profits():
 def test_archived_horizon_state_resets_and_daily_research_is_selectable(
     monkeypatch,
 ):
+    from scanner.netvol_ema_rsi_pivot import STRATEGY_ID
     from scanner.strategy_registry import get_strategy
-    from scanner.weekly_floor import STRATEGY_ID
 
     weekly_name = get_strategy(STRATEGY_ID)["name"]
-    daily_name = get_strategy("tf_daily_vwma20_50_rsi_fibonacci_yearly")["name"]
+    daily_name = get_strategy("tf_netvol_ema_rsi_pivot")["name"]
 
     class Client:
         def get_json(self, path, **kwargs):

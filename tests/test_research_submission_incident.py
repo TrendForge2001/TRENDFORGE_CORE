@@ -15,7 +15,7 @@ from tests.test_research_batches import technical  # noqa: F401
 
 
 def test_selected_campaign_uses_validated_route_and_is_consumed_once(
-    technical, monkeypatch
+    technical, monkeypatch, previous_net_volume_catalog
 ):
     monkeypatch.setenv("RENDER", "true")
     monkeypatch.setenv("RENDER_SERVICE_ID", "srv-db1tb7jncjis73c994e0")
@@ -92,7 +92,7 @@ def test_failed_submission_has_safe_correlated_reason(technical, monkeypatch, ca
                     "stock_list": "NIFTY 50",
                     "symbols": ["EXAMPLE"],
                     "horizon": "long_term",
-                    "strategy_id": "tf_ema100_200_bullish_pivot",
+                    "strategy_id": "tf_netvol_ema_rsi_pivot",
                 },
             )
         assert response.status_code == 503

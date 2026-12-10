@@ -88,7 +88,13 @@ def render_research_workspace(client, *, authorized, key, backtest=True):
                 "and trading costs. Reports disclose observed coverage and "
                 "independent account boundaries."
             )
-        if settings["interval"] == "1wk":
+        if settings["strategy_id"] == "tf_netvol_ema_rsi_pivot":
+            st.caption(
+                "Net Volume · EMA20/50 · RSI momentum · yearly Fibonacci "
+                "bounce/breakout, higher-pivot targets and protective stops. "
+                "Daily NIFTY 500 paper execution; weekly research only."
+            )
+        elif settings["interval"] == "1wk":
             st.caption(
                 "Weekly gap recovery · Volume EMA30 · Yearly Floor R2. "
                 "Requires 100 completed weeks and complete prior-year pivots. "
@@ -107,7 +113,7 @@ def render_research_workspace(client, *, authorized, key, backtest=True):
             )
         from webapp.scanner_reference import render_scanner_reference
 
-        if not backtest:
+        if not backtest and settings["strategy_id"] != "tf_netvol_ema_rsi_pivot":
             render_scanner_reference()
     scope = (
         settings["horizon"],

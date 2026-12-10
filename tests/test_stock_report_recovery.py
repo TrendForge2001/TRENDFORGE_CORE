@@ -23,6 +23,9 @@ from services.stock_report_service import StockReportService
 from services.technical_trading_service import TechnicalTradingService
 from webapp.stock_report_document import document
 
+# Frozen v18 report contracts; Net Volume report defaults have dedicated coverage.
+pytestmark = pytest.mark.usefixtures("previous_net_volume_catalog")
+
 TZ = ZoneInfo("Asia/Kolkata")
 NOW = datetime(2026, 11, 22, 22, tzinfo=TZ)
 

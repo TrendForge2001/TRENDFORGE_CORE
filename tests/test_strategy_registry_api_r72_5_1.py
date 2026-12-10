@@ -16,8 +16,8 @@ def test_strategy_registry_api_lists_without_starting_runtime_work():
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["version"] == "strategy-v18-ema-swing-volume-pivots"
-    assert payload["count"] == 10
+    assert payload["version"] == "strategy-v19-net-volume-only"
+    assert payload["count"] == 1
     assert payload["readiness"]["scan_started"] is False
     assert payload["readiness"]["paper_orders_created"] is False
 
@@ -30,17 +30,12 @@ def test_strategy_registry_api_filters_and_returns_detail():
     )
     assert filtered.status_code == 200
     assert filtered.json()["count"] == 0
-    assert all(
-        row["source"] == "template"
-        for row in filtered.json()["strategies"]
-    )
+    assert all(row["source"] == "template" for row in filtered.json()["strategies"])
 
-    detail = client.get(
-        "/technical/strategies/tf_swing_ema20_50_rsi_volume"
-    )
+    detail = client.get("/technical/strategies/tf_netvol_ema_rsi_pivot")
     assert detail.status_code == 200
     strategy = detail.json()["strategy"]
-    assert strategy["source"] == "user_notebook"
+    assert strategy["source"] == "user_analysis"
     assert strategy["default_interval"] == "1d"
 
 
