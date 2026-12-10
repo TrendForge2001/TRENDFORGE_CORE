@@ -111,7 +111,11 @@ def test_real_report_keeps_technical_component_when_institutional_trades_missing
     if horizon == "long_term":
         assert report["trade_plan"]["targets"][0] is not None
     else:
-        assert report["trade_plan"]["targets"] == [None, None, None]
+        targets = report["trade_plan"]["targets"]
+        assert all(
+            value is not None and value > 0 for value in (targets[0], targets[2])
+        )
+        assert targets[0] < targets[2]
 
 
 @pytest.mark.parametrize("horizon", ["short_term", "long_term"])

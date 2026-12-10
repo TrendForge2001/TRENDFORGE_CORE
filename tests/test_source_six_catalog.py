@@ -28,6 +28,7 @@ EXPECTED = {
     "tf_intraday_ema_adx_continuation_short",
     "tf_weekly_gap_recovery_ema50_100_floor",
     "tf_daily_vwma20_50_rsi_fibonacci_yearly",
+    "tf_netvol_ema_rsi_pivot",
 } | set(EMA_PIVOT_SETUPS)
 PAUSED = {
     key
@@ -57,12 +58,13 @@ RETIRED = {
 def test_catalog_and_every_workspace_selector_expose_only_the_source_six():
     assert {row["strategy_id"] for row in list_strategies()} == EXPECTED
     choices = [strategy_choices(mode) for mode in ["intraday", "swing", "positional"]]
-    assert [len(choice) for choice in choices] == [0, 4, 5]
+    assert [len(choice) for choice in choices] == [0, 5, 6]
     assert {value for choice in choices for value in choice.values()} == EXPECTED
     assert list_strategies(source="template") == []
     health = MultiStrategyEngine().readiness()
     assert set(health["executable_strategy_ids"]) == EXPECTED - {
         "tf_weekly_gap_recovery_ema50_100_floor",
+        "tf_netvol_ema_rsi_pivot",
     }
     assert health["review_required_strategy_ids"] == []
     for strategy_id in health["review_required_strategy_ids"]:

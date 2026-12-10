@@ -20,6 +20,7 @@ from services.paper_trading_runtime import PaperTradingRuntime
 from services.paper_trading_service import PaperTradingService
 from services.research_report import build_report
 from services.strategy_provenance import identity
+from tests.test_swing_ema_volume_pivots import swing as swing
 
 NOW = datetime(2026, 11, 25, 11, 30, tzinfo=ZoneInfo("Asia/Kolkata"))
 
@@ -202,13 +203,11 @@ def test_restart_restores_monitorable_positions_without_enabling_entries(ledger)
     assert paper.can_open_new_positions is False
 
 
-def test_new_paper_rules_and_registry_identity_survive_restart_and_close(ledger):
-    from tests.test_gemini_strategy_revision import setup as pair
+def test_new_paper_rules_and_registry_identity_survive_restart_and_close(ledger, swing):
+    from scanner.approved_strategies import evaluate
 
-    key, context, _, row = pair(3)
-    from scanner.approved_strategies import plan_for
-
-    plan = plan_for(key, row, context)
+    key, context, previous, row = swing
+    plan = evaluate(previous, row, context, key)["entry_plan"]
     runtime = PaperTradingRuntime(trades=ledger)
     runtime.open(
         SimpleNamespace(
@@ -217,7 +216,7 @@ def test_new_paper_rules_and_registry_identity_survive_restart_and_close(ledger)
             price=plan["entry"],
             quantity=2,
             stoploss=plan["stoploss"],
-            target2=0,
+            target2=plan["target2"],
             trade_mode="swing",
             strategy_id=key,
             paper_plan=plan,

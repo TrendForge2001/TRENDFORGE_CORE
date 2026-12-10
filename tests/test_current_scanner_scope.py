@@ -74,10 +74,10 @@ def test_legacy_technical_routes_reject_paused_work_before_service_execution(
 
 def test_current_catalog_has_only_short_and_long_scanners_and_no_short_entries():
     assert set(HORIZONS) == {"short_term", "medium_term", "long_term"}
-    assert len(list_strategies()) == 9
+    assert len(list_strategies()) == 10
     assert not list_strategies(mode="intraday")
-    assert len(scanner_horizon_choices("short_term")) == 4
-    assert len(scanner_horizon_choices("long_term")) == 5
+    assert len(scanner_horizon_choices("short_term")) == 5
+    assert len(scanner_horizon_choices("long_term")) == 6
     assert not scanner_horizon_choices("medium_term")
     assert registry_readiness()["intraday_short_strategies"] == 0
     for row in list_strategies():
