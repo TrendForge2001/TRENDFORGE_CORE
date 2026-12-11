@@ -6,7 +6,7 @@ import { useWorkspace } from "./workspace-state";
 import { PriceChart } from "./price-chart";
 import { Overlay } from "./ui/overlay";
 
-export type TradePlanRow = { symbol: string; signal_close?: number; entry?: number; stop_reference?: number; exit?: number; final_exit?: number; target_name?: string; final_target_name?: string; reason?: string; status: string };
+export type TradePlanRow = { strategy_id?: string; symbol: string; signal_close?: number; entry?: number; stop_reference?: number; exit?: number; final_exit?: number; target_name?: string; final_target_name?: string; reason?: string; status: string };
 export default function TradePlan({ row, onClose }: { row: TradePlanRow; onClose: () => void }) {
   const { read } = useWorkspace();
   const [candles, setCandles] = useState<Candle[]>([]);
@@ -27,7 +27,7 @@ export default function TradePlan({ row, onClose }: { row: TradePlanRow; onClose
   const levels = [{ label: "Signal close", price: entry, color: "#8faffb" }, { label: "Protective stop", price: row.stop_reference, color: "#fb818f" }, { label: row.target_name ?? "First target", price: row.exit, color: "#42dfae" }, ...(row.final_exit !== row.exit ? [{ label: row.final_target_name ?? "Final target", price: row.final_exit, color: "#69c8de" }] : [])].filter((level): level is { label: string; price: number; color: string } => typeof level.price === "number" && Number.isFinite(level.price));
   return <Overlay open onClose={onClose} title={`${row.symbol} · Trade plan`} description="Completed daily candles and the scan's recorded levels" side>
     <div className="plan-summary">{levels.map(level => <div key={level.label}><small>{level.label}</small><strong style={{ color: level.color }}>{money(level.price)}</strong></div>)}</div>
-    {error ? <p role="alert" className="negative">{error}</p> : candles.length ? <PriceChart candles={candles} levels={levels} visible={["EMA 20", "EMA 50"]} interval="1d" /> : <p role="status">Loading completed price history…</p>}
+    {error ? <p role="alert" className="negative">{error}</p> : candles.length ? <PriceChart candles={candles} levels={levels} visible={row.strategy_id === "tf_netvol_long_term" ? ["EMA 50", "EMA 100"] : ["EMA 20", "EMA 50"]} interval="1d" /> : <p role="status">Loading completed price history…</p>}
     <div className="plan-summary"><div><small>Risk per share before costs</small><strong>{entry != null && row.stop_reference != null ? money(entry - row.stop_reference) : "—"}</strong></div><div><small>First target room before costs</small><strong>{entry != null && row.exit != null ? money(row.exit - entry) : "—"}</strong></div></div>
     {estimate && <><h3>Signal-price scenarios · after modeled costs</h3><div className="plan-summary">{[["Estimated whole shares", estimate.quantity], ["Capital including entry fees", money(estimate.entry_value_including_fees)], ["If all targets fill", money(estimate.profit_if_all_targets_fill)], ["If initial stop fills", money(estimate.loss_if_initial_stop_fills)], ["Target scenario fees", money(estimate.target_scenario_fees)], ["Target scenario slippage", money(estimate.target_scenario_slippage)]].map(([label, value]) => <div key={String(label)}><small>{label}</small><strong>{value}</strong></div>)}</div></>}
     {estimateError && <p className="warning">Cost estimate unavailable: {estimateError}</p>}

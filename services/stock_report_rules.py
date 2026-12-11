@@ -14,7 +14,7 @@ def readable_rules(definition, horizon):
         )
     }
     key = definition["strategy_id"]
-    if key == "tf_netvol_ema_rsi_pivot":
+    if key in {"tf_netvol_ema_rsi_pivot", "tf_netvol_long_term"}:
         return result
     yearly_vwma = key == "tf_daily_vwma20_50_rsi_fibonacci_yearly"
     weekly = key == "tf_weekly_gap_recovery_ema50_100_floor"

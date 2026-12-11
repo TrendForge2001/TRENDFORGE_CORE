@@ -12,7 +12,7 @@ from scanner.multi_strategy_engine import (
     REVIEW_REQUIRED,
     MultiStrategyEngine,
 )
-from scanner.netvol_ema_rsi_pivot import STRATEGY_ID as NET_VOLUME_ID
+from scanner.netvol_ema_rsi_pivot import STRATEGY_IDS as NET_VOLUME_IDS
 from scanner.strategy_registry import list_strategies
 from tests.support.research_candles import SyntheticMarket
 
@@ -47,7 +47,7 @@ CASES = [
     (row["strategy_id"], mode, "15m" if mode == "intraday" else "1d")
     for row in list_strategies()
     if row["strategy_id"]
-    not in set(EMA_PIVOT_SETUPS) | REVIEW_REQUIRED | CONFIRMATION_ONLY | {NET_VOLUME_ID}
+    not in set(EMA_PIVOT_SETUPS) | REVIEW_REQUIRED | CONFIRMATION_ONLY | NET_VOLUME_IDS
     for mode in row["modes"]
     if ("15m" if mode == "intraday" else "1d") in row["intervals"]
 ]

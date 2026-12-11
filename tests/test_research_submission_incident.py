@@ -92,7 +92,7 @@ def test_failed_submission_has_safe_correlated_reason(technical, monkeypatch, ca
                     "stock_list": "NIFTY 50",
                     "symbols": ["EXAMPLE"],
                     "horizon": "long_term",
-                    "strategy_id": "tf_netvol_ema_rsi_pivot",
+                    "strategy_id": "tf_netvol_long_term",
                 },
             )
         assert response.status_code == 503

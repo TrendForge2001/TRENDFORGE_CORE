@@ -4,17 +4,24 @@ from scanner.vwma_yearly import entry_plan, participation, stop_conditions
 
 STRATEGY_ID = "tf_ema20_50_yearly_pivot_basket"
 ACTIVE_STRATEGY_ID = "tf_netvol_ema_rsi_pivot"
-STRATEGY_IDS = {STRATEGY_ID, ACTIVE_STRATEGY_ID}
-NAME = "EMA 20/50 · Net Volume · Yearly Fibonacci"
+STRATEGY_IDS = {STRATEGY_ID, ACTIVE_STRATEGY_ID, "tf_netvol_long_term"}
+NAME = "Short Term NET VOLUME"
 LEGACY_VERSION = "ema-yearly-pivot-basket-paper-v1"
 S1_VERSION = "ema-yearly-pivot-basket-paper-v2-s1"
 OPEN_BANDS_VERSION = "ema-yearly-pivot-basket-paper-v3-open-bands"
 NET_VOLUME_V4 = "ema-net-volume-pivot-basket-paper-v4"
 NET_VOLUME_V5 = "ema-net-volume-pivot-basket-paper-v5"
 NET_VOLUME_V6 = "ema-net-volume-pivot-basket-paper-v6-nifty500"
-VERSION = "ema-net-volume-pivot-basket-paper-v7-fixed-50000"
+NET_VOLUME_V7 = "ema-net-volume-pivot-basket-paper-v7-fixed-50000"
+VERSION = "net-volume-basket-paper-v8-monthly-yearly"
 FIXED_ALLOCATION = 50_000.0
-NET_VOLUME_VERSIONS = {NET_VOLUME_V4, NET_VOLUME_V5, NET_VOLUME_V6, VERSION}
+NET_VOLUME_VERSIONS = {
+    NET_VOLUME_V4,
+    NET_VOLUME_V5,
+    NET_VOLUME_V6,
+    NET_VOLUME_V7,
+    VERSION,
+}
 SUPPORTED_VERSIONS = {
     LEGACY_VERSION,
     S1_VERSION,
@@ -253,23 +260,41 @@ def net_volume_plan(evidence, price, version):
     from scanner.netvol_ema_rsi_pivot import (
         PARTIAL_STOP_MULTIPLIER,
         fill_plan,
+        parameters,
         signal_rows,
     )
 
+    strategy_id = (
+        evidence.get("strategy_id", ACTIVE_STRATEGY_ID)
+        if version == VERSION
+        else ACTIVE_STRATEGY_ID
+    )
     row = evidence["row"]
-    result = signal_rows(evidence["previous"], row, weekly=False, tick=0.05)
-    plan = fill_plan(result["entry_plan"], price, row["EMA_20"], weekly=False)
+    result = signal_rows(
+        evidence["previous"],
+        row,
+        weekly=False,
+        tick=0.05,
+        strategy_id=strategy_id,
+        legacy_yearly=version != VERSION,
+    )
+    plan = fill_plan(
+        result["entry_plan"],
+        price,
+        row[f"EMA_{parameters(strategy_id)[0]}"],
+        weekly=False,
+    )
     if not plan:
         raise ValueError("Price invalidates the Net Volume pivot or 1.5R entry")
     partial = plan["partial_target"] is not None
     return {
         **plan,
-        "strategy_id": ACTIVE_STRATEGY_ID
-        if version in {NET_VOLUME_V6, VERSION}
+        "strategy_id": strategy_id
+        if version in {NET_VOLUME_V6, NET_VOLUME_V7, VERSION}
         else STRATEGY_ID,
         "policy_version": version,
         "post_partial_stop": price * PARTIAL_STOP_MULTIPLIER
-        if partial and version in {NET_VOLUME_V5, NET_VOLUME_V6, VERSION}
+        if partial and version in {NET_VOLUME_V5, NET_VOLUME_V6, NET_VOLUME_V7, VERSION}
         else None,
         "signal_evidence": evidence,
         "mode": "swing",
@@ -286,7 +311,7 @@ def net_volume_plan(evidence, price, version):
         "capital_fraction_cap": 0.5,
         **(
             {"position_sizing": "fixed_capital", "fixed_allocation": FIXED_ALLOCATION}
-            if version == VERSION
+            if version in {NET_VOLUME_V7, VERSION}
             else {}
         ),
     }
@@ -296,7 +321,16 @@ def closed_exit(previous, candle, plan):
     if plan.get("policy_version") in NET_VOLUME_VERSIONS:
         from scanner.netvol_ema_rsi_pivot import distribution_exit
 
-        return "NET_VOLUME_DISTRIBUTION_EXIT" if distribution_exit(candle) else None
+        return (
+            "NET_VOLUME_DISTRIBUTION_EXIT"
+            if distribution_exit(
+                candle,
+                strategy_id=plan.get("strategy_id")
+                if plan.get("strategy_id") == "tf_netvol_long_term"
+                else ACTIVE_STRATEGY_ID,
+            )
+            else None
+        )
     close = candle["close"]
     checks = stop_conditions(previous, candle, plan["stoploss"])
     if checks["rsi_below_30_and_gap_down"]:

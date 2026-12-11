@@ -24,6 +24,7 @@ from scanner.approved_strategies import active as approved_active
 from scanner.ema_pivot_setups import EMA_PIVOT_SETUPS
 from scanner.multi_strategy_engine import CONFIRMATION_ONLY, requires_review
 from scanner.netvol_ema_rsi_pivot import STRATEGY_ID as NETVOL_ID
+from scanner.netvol_ema_rsi_pivot import STRATEGY_IDS as NETVOL_IDS
 from scanner.strategy_registry import REGISTRY_VERSION, get_strategy, list_strategies
 from scanner.strategy_scope import active_modes
 from services import paper_research_policy as research
@@ -90,7 +91,7 @@ class StrategyPaperAutomation:
         self._allowed_strategy_ids: tuple[str, ...] | None = None
         try:
             allowed = self._executable_strategy_ids()
-            self._net_volume_only = allowed == {NETVOL_ID}
+            self._net_volume_only = allowed == NETVOL_IDS
             configured = os.getenv("TRENDFORGE_PAPER_STRATEGY_IDS")
             if configured is not None:
                 self._allowed_strategy_ids = ()
@@ -150,7 +151,8 @@ class StrategyPaperAutomation:
             # Retiring a catalog must not corrupt the saved book or revive old
             # entry scopes. Startup remains OFF until an explicit start.
             if self._net_volume_only and (
-                restored_ids != [NETVOL_ID] or self._admission_mode != "net_volume"
+                (len(restored_ids) != 1 or not set(restored_ids).issubset(NETVOL_IDS))
+                or self._admission_mode != "net_volume"
             ):
                 restored_ids = [NETVOL_ID]
                 restored_universe, restored_symbols = "NIFTY 500", None
@@ -159,7 +161,7 @@ class StrategyPaperAutomation:
                 restored_universe,
                 restored_symbols,
                 self._strategy_ids
-                if self._allowed_strategy_ids is not None
+                if self._allowed_strategy_ids is not None and not self._net_volume_only
                 else restored_ids,
             )
         except Exception:
@@ -225,7 +227,9 @@ class StrategyPaperAutomation:
                 raise ValueError("A newer paper control command superseded this start")
         if enabled:
             if self._net_volume_only:
-                if strategy_ids is not None and set(strategy_ids) != {NETVOL_ID}:
+                if strategy_ids is not None and (
+                    len(strategy_ids) != 1 or not set(strategy_ids).issubset(NETVOL_IDS)
+                ):
                     raise ValueError("Only Net Volume can open new paper positions")
                 if (
                     universe != "NIFTY 500"
@@ -236,7 +240,7 @@ class StrategyPaperAutomation:
                         "Net Volume paper execution requires "
                         "the full NIFTY 500 long-only scope"
                     )
-                strategy_ids, admission_mode = [NETVOL_ID], "net_volume"
+                strategy_ids, admission_mode = strategy_ids or [NETVOL_ID], "net_volume"
             if self._allowed_strategy_ids == ():
                 raise ValueError("Configured paper strategy scope is invalid")
             if self._allowed_strategy_ids is not None:
@@ -588,7 +592,7 @@ class StrategyPaperAutomation:
                         or row["strategy_id"] in self._allowed_strategy_ids
                     ),
                     "entry_policy": "net_volume_basket_quote_admission"
-                    if row["strategy_id"] == NETVOL_ID
+                    if row["strategy_id"] in NETVOL_IDS
                     else "validated_next_candle_paper_trigger"
                     if row.get("family") == "ema_pivot_research"
                     else "review_required"
@@ -1019,12 +1023,18 @@ class StrategyPaperAutomation:
         worker = getattr(self, "basket_worker", None)
         if worker is None:
             raise RuntimeError("Net Volume background scanner is unavailable")
+        selected_id = (
+            self._strategy_ids[0]
+            if self._strategy_ids is not None and len(self._strategy_ids) == 1
+            else NETVOL_ID
+        )
         session = _expected_bar(self._now(), "1d").date().isoformat()
         saved = saved_basket(self.repository.db).get("paper")
         if (
             saved
             and saved["scope"].get("candle_at") == session
             and saved["scope"].get("basket_policy_version") == VERSION
+            and saved["scope"].get("strategy_id", NETVOL_ID) == selected_id
             and saved["scope"].get("universe") == "NIFTY 500"
             and (
                 self._basket_stopped_at is None
@@ -1042,9 +1052,9 @@ class StrategyPaperAutomation:
             return
         request_id = uuid5(
             NAMESPACE_URL,
-            f"trendforge:net-volume:NIFTY500:{session}:{VERSION}:{self._basket_stopped_at}",
+            f"trendforge:net-volume:NIFTY500:{session}:{VERSION}:{selected_id}:{self._basket_stopped_at}",
         )
-        worker.queue(request_id, True)
+        worker.queue(request_id, True, selected_id)
 
     def _poll_basket(self):
         from services import basket_paper_handoff
@@ -1083,7 +1093,8 @@ class StrategyPaperAutomation:
                 now - datetime.fromisoformat(candidate["automation_quote_at"])
             ).total_seconds()
             return (
-                -5 <= age <= self.quotes.max_age_seconds
+                candidate.get("strategy_id") in (self._strategy_ids or [NETVOL_ID])
+                and -5 <= age <= self.quotes.max_age_seconds
                 and candidate["entry_bar_at"]
                 == _expected_bar(now, "1d").date().isoformat()
             )

@@ -8,7 +8,12 @@ from scanner.strategy_horizons import horizon_strategies
 def test_scanner_routes_and_yearly_targets():
     for horizon, interval in (("short_term", "1d"), ("long_term", "1wk")):
         assert any(
-            choice["strategy_id"] == strategy.STRATEGY_ID
+            choice["strategy_id"]
+            == (
+                strategy.LONG_STRATEGY_ID
+                if horizon == "long_term"
+                else strategy.STRATEGY_ID
+            )
             and choice["interval"] == interval
             for choice in horizon_strategies(horizon).values()
         )
@@ -25,11 +30,11 @@ def test_scanner_routes_and_yearly_targets():
         "VOL_SMA_20_PREV": 100,
         "NET_VOLUME": 160,
         "NET_VOLUME_SUM_5": 210,
-        "FIB_YEAR_S1": 90,
-        "FIB_YEAR_P": 100,
-        "FIB_YEAR_R1": 110,
-        "FIB_YEAR_R2": 125,
-        "FIB_YEAR_R3": 140,
+        "FIB_MONTH_S1": 90,
+        "FIB_MONTH_P": 100,
+        "FIB_MONTH_R1": 110,
+        "FIB_MONTH_R2": 125,
+        "FIB_MONTH_R3": 140,
     }
     frame = pd.DataFrame([{**row, "close": 107, "RSI_WILDER_14": 58}, row])
     plan = strategy.signal(frame, weekly=False, tick=0.05)["entry_plan"]
@@ -37,7 +42,7 @@ def test_scanner_routes_and_yearly_targets():
     assert plan["target2"] == 140
     assert plan["stoploss"] == pytest.approx(109.95)
     assert plan["sizing_distance"] == pytest.approx(112 * 0.035)
-    frame.loc[1, "FIB_YEAR_R2"] = 111
+    frame.loc[1, "FIB_MONTH_R2"] = 111
     plan = strategy.signal(frame, weekly=True, tick=0.05)["entry_plan"]
     assert plan["target2"] == 140
     assert plan["partial_target"] is None
@@ -76,11 +81,11 @@ def test_backtest_uses_next_observed_open_and_raises_stop_after_half(mode, inter
         NET_VOLUME_SUM_5=210,
         close=112,
         low=108,
-        FIB_YEAR_S1=90,
-        FIB_YEAR_P=100,
-        FIB_YEAR_R1=110,
-        FIB_YEAR_R2=125,
-        FIB_YEAR_R3=140,
+        FIB_MONTH_S1=90,
+        FIB_MONTH_P=100,
+        FIB_MONTH_R1=110,
+        FIB_MONTH_R2=125,
+        FIB_MONTH_R3=140,
     )
     frame.loc[days[1], "prior_signal_close"] = 107
     frame.loc[days[1], "prior_signal_rsi"] = 58
@@ -122,7 +127,8 @@ def test_completed_week_is_projected_onto_last_observed_day_only():
     assert prepared["signal_close"].dropna().index[-1].dayofweek == 4
 
 
-def test_positional_service_persists_backtest_and_excel(tmp_path):
+@pytest.mark.parametrize("strategy_id", sorted(strategy.STRATEGY_IDS))
+def test_positional_service_persists_backtest_and_excel(tmp_path, strategy_id):
     from core.database import initialize_database
     from database.repositories.backtest_results import (
         BacktestResultsRepository,
@@ -149,7 +155,7 @@ def test_positional_service_persists_backtest_and_excel(tmp_path):
         result = PortfolioBacktestService(service).run(
             symbols=["RELIANCE"],
             mode="positional",
-            strategy_id=strategy.STRATEGY_ID,
+            strategy_id=strategy_id,
             report_horizon="long_term",
             now=pd.Timestamp("2026-12-09 17:00", tz="Asia/Kolkata"),
         )

@@ -30,6 +30,7 @@ def horizon_strategies(horizon: str) -> dict[str, dict]:
         if horizon == "long_term"
         else "swing"
     )
+    from scanner.netvol_ema_rsi_pivot import LONG_STRATEGY_ID as NETVOL_LONG_ID
     from scanner.netvol_ema_rsi_pivot import STRATEGY_ID as NETVOL_ID
 
     choices = {}
@@ -58,6 +59,11 @@ def horizon_strategies(horizon: str) -> dict[str, dict]:
                 short_borrow_available=borrow,
             )
             continue
+        if strategy_id in {NETVOL_ID, NETVOL_LONG_ID}:
+            if (horizon == "long_term") != (strategy_id == NETVOL_LONG_ID):
+                continue
+            if horizon == "medium_term":
+                continue
         setup = EMA_PIVOT_SETUPS.get(strategy_id)
         if horizon == "short_swing" and (setup is None or setup.fast != 9):
             continue
@@ -66,7 +72,7 @@ def horizon_strategies(horizon: str) -> dict[str, dict]:
         if horizon == "medium_term" and (setup is None or setup.fast != 50):
             continue
         weekly = strategy_id == WEEKLY_FLOOR_ID or (
-            strategy_id == NETVOL_ID and mode == "positional"
+            strategy_id in {NETVOL_ID, NETVOL_LONG_ID} and mode == "positional"
         )
         if (
             horizon == "long_term"

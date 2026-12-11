@@ -78,7 +78,7 @@ class BasketScanWorker:
     def inside_batch(self):
         return bool(getattr(self._context, "worker", False))
 
-    def queue(self, request_id, send_to_paper):
+    def queue(self, request_id, send_to_paper, strategy_id=None):
         if host_role() not in {"paper", "combined"}:
             raise ValueError("Basket scans require the paper workspace")
         from core.storage_config import production_runtime_enabled, storage_health
@@ -90,7 +90,9 @@ class BasketScanWorker:
         existing = self.status(run_id)
         if existing.get("run_id"):
             return existing  # A repeated POST never starts another scan.
-        scope = self.scope_getter()
+        scope = self.scope_getter(
+            **({"strategy_id": strategy_id} if strategy_id else {})
+        )
         if not isinstance(scope, dict) or not scope.get("count"):
             raise ValueError("Basket membership is unavailable")
         state = dict(
@@ -125,10 +127,21 @@ class BasketScanWorker:
             if action == "pause" and state["status"] in ACTIVE:
                 return self._save({**state, "status": "paused"})
             if action == "resume" and state["status"] in {"paused", "failed"}:
-                scope = self.scope_getter()
+                scope = self.scope_getter(
+                    **(
+                        {"strategy_id": state["scope"]["strategy_id"]}
+                        if state["scope"].get("strategy_id")
+                        else {}
+                    )
+                )
                 if any(
                     scope.get(key) != state["scope"].get(key)
-                    for key in ("candle_at", "revision", "basket_policy_version")
+                    for key in (
+                        "candle_at",
+                        "revision",
+                        "basket_policy_version",
+                        "strategy_id",
+                    )
                 ):
                     raise ValueError(
                         "Membership, session or basket rules changed. "
@@ -150,6 +163,11 @@ class BasketScanWorker:
         self._context.worker = True
         try:
             return self.batch_runner(
+                **(
+                    {"strategy_id": state["scope"]["strategy_id"]}
+                    if state["scope"].get("strategy_id")
+                    else {}
+                ),
                 revision=state["scope"]["revision"],
                 candle_at=date.fromisoformat(state["scope"]["candle_at"]),
                 offset=state["offset"],

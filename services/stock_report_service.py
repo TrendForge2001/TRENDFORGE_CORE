@@ -24,7 +24,7 @@ LOG = logging.getLogger(__name__)
 TZ = ZoneInfo("Asia/Kolkata")
 DEFAULTS = {
     "short_term": "tf_netvol_ema_rsi_pivot",
-    "long_term": "tf_netvol_ema_rsi_pivot",
+    "long_term": "tf_netvol_long_term",
 }
 
 
@@ -295,7 +295,16 @@ class StockReportService:
         if not levels:
             indicators = technical.get("indicators") or {}
             levels = {
-                name: finite(indicators.get("FIB_YEAR_" + name))
+                name: finite(
+                    indicators.get(
+                        (
+                            "FIB_MONTH_"
+                            if settings["strategy_id"] == "tf_netvol_ema_rsi_pivot"
+                            else "FIB_YEAR_"
+                        )
+                        + name
+                    )
+                )
                 for name in ("P", "S1", "S2", "S3", "R1", "R2", "R3")
             }
         levels = {
@@ -434,7 +443,8 @@ class StockReportService:
             "price": {
                 "value": close,
                 "basis": "Last completed weekly close"
-                if settings["strategy_id"] == "tf_netvol_ema_rsi_pivot"
+                if settings["strategy_id"]
+                in {"tf_netvol_ema_rsi_pivot", "tf_netvol_long_term"}
                 and settings["interval"] == "1wk"
                 else "Last completed daily close",
                 "bar_date": candles[-1]["date"] if candles else None,
@@ -476,7 +486,7 @@ class StockReportService:
                 "indicator_references": {
                     key: value
                     for key, raw in (technical.get("indicators") or {}).items()
-                    if key.startswith(("EMA_", "VWMA_", "FIB_YEAR_"))
+                    if key.startswith(("EMA_", "VWMA_", "FIB_YEAR_", "FIB_MONTH_"))
                     and (value := finite(raw)) is not None
                 },
             },

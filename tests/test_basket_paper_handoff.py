@@ -58,6 +58,7 @@ def queue(book, *, paper=True, candle_at=None):
                         "NET_VOLUME": 160,
                         "NET_VOLUME_SUM_5": 210,
                         **{f"FIB_YEAR_{key}": value for key, value in LEVELS.items()},
+                        **{f"FIB_MONTH_{key}": value for key, value in LEVELS.items()},
                     },
                 },
             }

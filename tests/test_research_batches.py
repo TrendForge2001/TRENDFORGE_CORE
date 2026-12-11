@@ -76,7 +76,8 @@ def test_horizon_catalog_supports_daily_medium_long_and_quick_multiday_swing():
                 else "1wk"
                 if row["strategy_id"] == "tf_weekly_gap_recovery_ema50_100_floor"
                 or (
-                    row["strategy_id"] == "tf_netvol_ema_rsi_pivot"
+                    row["strategy_id"]
+                    in {"tf_netvol_ema_rsi_pivot", "tf_netvol_long_term"}
                     and horizon == "long_term"
                 )
                 else "1d"

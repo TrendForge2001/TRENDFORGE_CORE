@@ -168,8 +168,10 @@ def deliver(repository, auto_entry, quotes, *, now, stopped_at, guard, scanner):
         eligible.append(
             {
                 "symbol": row["symbol"],
-                "strategy_id": basket_paper_plan.ACTIVE_STRATEGY_ID,
-                "strategy_name": "EMA 20/50 · Net Volume · Yearly Fibonacci Basket",
+                "strategy_id": plan["strategy_id"],
+                "strategy_name": "Long Term NET VOLUME"
+                if plan["strategy_id"] == "tf_netvol_long_term"
+                else "Short Term NET VOLUME",
                 "strategy_source": "strategy_basket",
                 "source_scan_run_id": run["id"],
                 "entry_bar_at": scope["candle_at"],

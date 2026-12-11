@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from scanner.netvol_ema_rsi_pivot import STRATEGY_ID
+from scanner.netvol_ema_rsi_pivot import LONG_STRATEGY_ID, STRATEGY_ID
 from scanner.strategy_horizons import horizon_strategies
 from scanner.strategy_registry import historical_strategy_for_exit, list_strategies
 from scanner.strategy_scope import require_entry_scope
@@ -18,13 +18,16 @@ from tests.test_scanner_workflow import repository as repository
 
 
 def test_every_catalog_and_horizon_exposes_only_net_volume():
-    assert {row["strategy_id"] for row in list_strategies()} == {STRATEGY_ID}
+    assert {row["strategy_id"] for row in list_strategies()} == {
+        STRATEGY_ID,
+        LONG_STRATEGY_ID,
+    }
     assert list_strategies()[0]["paper_eligible"] is True
     for horizon, interval in [("short_term", "1d"), ("long_term", "1wk")]:
         choices = list(horizon_strategies(horizon).values())
         assert len(choices) == 1
         assert (choices[0]["strategy_id"], choices[0]["interval"]) == (
-            STRATEGY_ID,
+            LONG_STRATEGY_ID if horizon == "long_term" else STRATEGY_ID,
             interval,
         )
     assert not horizon_strategies("medium_term")
@@ -125,7 +128,7 @@ def test_reports_use_net_volume_rules_and_correct_defaults():
     from services.stock_report_rules import readable_rules
     from services.stock_report_service import DEFAULTS
 
-    assert DEFAULTS == {"short_term": STRATEGY_ID, "long_term": STRATEGY_ID}
+    assert DEFAULTS == {"short_term": STRATEGY_ID, "long_term": LONG_STRATEGY_ID}
     for horizon in DEFAULTS:
         rules = readable_rules(get_strategy(STRATEGY_ID), horizon)
         assert any("negative signed volume" in rule for rule in rules["exit_rules"])
@@ -189,7 +192,9 @@ def test_automatic_daily_job_is_durable_idempotent_and_respects_pause(
         candle_at=_expected_bar(env.now, "1d").date().isoformat(),
         basket_policy_version=plans.VERSION,
     )
-    worker = BasketScanWorker(lambda: book.db, lambda: scope, lambda **kwargs: None)
+    worker = BasketScanWorker(
+        lambda: book.db, lambda **kwargs: {**scope, **kwargs}, lambda **kwargs: None
+    )
     env.service.basket_worker = worker
     env.service._queue_net_volume()
     first = worker.status()
@@ -210,3 +215,17 @@ def test_net_volume_scan_queues_research_with_its_own_identity(repository):
     rows = ScannerWorkflow(repository).queue()
     assert {row["symbol"] for row in rows} == {"BUYCO", "EXITCO"}
     assert {row["strategy_id"] for row in rows} == {STRATEGY_ID}
+
+
+def test_long_paper_scope_is_selectable_without_enabling_other_strategies(monkeypatch):
+    monkeypatch.setenv(
+        "TRENDFORGE_PAPER_STRATEGY_IDS", f"{STRATEGY_ID},{LONG_STRATEGY_ID}"
+    )
+    monkeypatch.setenv("TRENDFORGE_PAPER_BASKET_ENABLED", "false")
+    env = build()
+    status = env.service.configure(True, strategy_ids=[LONG_STRATEGY_ID])
+    assert status["admission_mode"] == "net_volume"
+    assert status["target_strategy_ids"] == [LONG_STRATEGY_ID]
+    env.service.configure(False)
+    with pytest.raises(ValueError):
+        env.service.configure(True, strategy_ids=[STRATEGY_ID, LONG_STRATEGY_ID])

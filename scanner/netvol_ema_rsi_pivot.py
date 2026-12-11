@@ -1,6 +1,7 @@
 """Completed-bar, long-only EMA and signed-volume research signals."""
 
 from indicators.approved_strategies import add_native
+from indicators.monthly_fibonacci import attach_monthly_levels, monthly_levels
 from indicators.yearly_fibonacci import annual_levels, attach_levels
 from scanner.portfolio_policy import number
 from scanner.weekly_floor import daily_history, local_now
@@ -9,19 +10,35 @@ MIN_PAPER_ENTRY = 100.0
 PARTIAL_STOP_MULTIPLIER = 1.003
 
 STRATEGY_ID = "tf_netvol_ema_rsi_pivot"
-INDICATORS = (
-    "EMA_20",
-    "EMA_50",
-    "RSI_WILDER_14",
-    "RSI_SMA_5",
-    "VOL_SMA_20_PREV",
-    "NET_VOLUME",
-    "NET_VOLUME_SUM_5",
-    *(f"FIB_YEAR_{key}" for key in ("S1", "P", "R1", "R2", "R3")),
-)
+LONG_STRATEGY_ID = "tf_netvol_long_term"
+STRATEGY_IDS = frozenset({STRATEGY_ID, LONG_STRATEGY_ID})
 
 
-def prepare(frame, *, weekly, now):
+def parameters(strategy_id=STRATEGY_ID):
+    if strategy_id not in STRATEGY_IDS:
+        raise ValueError("Unknown Net Volume strategy")
+    return (50, 100, "YEAR") if strategy_id == LONG_STRATEGY_ID else (20, 50, "MONTH")
+
+
+def indicator_keys(strategy_id=STRATEGY_ID):
+    fast, slow, period = parameters(strategy_id)
+    return (
+        f"EMA_{fast}",
+        f"EMA_{slow}",
+        "RSI_WILDER_14",
+        "RSI_SMA_5",
+        "VOL_SMA_20_PREV",
+        "NET_VOLUME",
+        "NET_VOLUME_SUM_5",
+        *(f"FIB_{period}_{key}" for key in ("S1", "P", "R1", "R2", "R3")),
+    )
+
+
+INDICATORS = indicator_keys()
+LONG_INDICATORS = indicator_keys(LONG_STRATEGY_ID)
+
+
+def prepare(frame, *, weekly, now, strategy_id=STRATEGY_ID):
     daily = daily_history(frame, now=now)
     bars = daily
     if weekly:
@@ -39,12 +56,17 @@ def prepare(frame, *, weekly, now):
         )
         bars.index = bars.index.end_time.floor("s").tz_localize(daily.index.tz)
         bars = bars.loc[bars.index <= local_now(now)].copy()
-    return attach_levels(add_indicators(bars), annual_levels(daily))
+    enriched = add_indicators(bars)
+    return (
+        attach_levels(enriched, annual_levels(daily))
+        if parameters(strategy_id)[2] == "YEAR"
+        else attach_monthly_levels(enriched, monthly_levels(daily))
+    )
 
 
 def add_indicators(bars):
     out = add_native(bars)
-    for span in (20, 50):
+    for span in (20, 50, 100):
         out[f"EMA_{span}"] = out.close.ewm(
             span=span, adjust=False, min_periods=span
         ).mean()
@@ -56,22 +78,43 @@ def add_indicators(bars):
     return out
 
 
-def signal(frame, *, weekly, tick):
+def signal(frame, *, weekly, tick, strategy_id=STRATEGY_ID):
     if len(frame) < 2:
         raise ValueError("Insufficient completed signal bars")
-    return signal_rows(frame.iloc[-2], frame.iloc[-1], weekly=weekly, tick=tick)
+    return signal_rows(
+        frame.iloc[-2],
+        frame.iloc[-1],
+        weekly=weekly,
+        tick=tick,
+        strategy_id=strategy_id,
+    )
 
 
-def signal_rows(previous, row, *, weekly, tick):
+def signal_rows(
+    previous, row, *, weekly, tick, strategy_id=STRATEGY_ID, legacy_yearly=False
+):
     from scanner.approved_strategies import tick_price
 
+    fast_span, slow_span, period = parameters(strategy_id)
+    if legacy_yearly:
+        period = "YEAR"
+    keys = tuple(
+        name.replace("FIB_MONTH_", "FIB_YEAR_") if legacy_yearly else name
+        for name in indicator_keys(strategy_id)
+    )
     values = {
         name: number(row.get(name))
-        for name in (*INDICATORS, "open", "close", "low", "volume")
+        for name in (*keys, "open", "close", "low", "volume")
     }
     fast, slow, close, rsi, baseline = (
         values[k]
-        for k in ("EMA_20", "EMA_50", "close", "RSI_WILDER_14", "VOL_SMA_20_PREV")
+        for k in (
+            f"EMA_{fast_span}",
+            f"EMA_{slow_span}",
+            "close",
+            "RSI_WILDER_14",
+            "VOL_SMA_20_PREV",
+        )
     )
     prior_close, prior_rsi = (
         number(previous["close"]),
@@ -79,7 +122,9 @@ def signal_rows(previous, row, *, weekly, tick):
     )
     average_rsi = values["RSI_SMA_5"]
     net, flow = values["NET_VOLUME"], values["NET_VOLUME_SUM_5"]
-    pivots = {key: values[f"FIB_YEAR_{key}"] for key in ("S1", "P", "R1", "R2", "R3")}
+    pivots = {
+        key: values[f"FIB_{period}_{key}"] for key in ("S1", "P", "R1", "R2", "R3")
+    }
     touched = [
         level
         for level in (pivots["S1"], pivots["P"], pivots["R1"])
@@ -125,10 +170,10 @@ def signal_rows(previous, row, *, weekly, tick):
         and net > 1.2 * baseline
         and flow is not None
         and flow > 0,
-        "yearly_pivot_reclaim": bool(touched),
+        "pivot_reclaim": bool(touched),
         "headroom_to_first_target": room is not None and room >= 1.5,
     }
-    distribution = distribution_exit(row)
+    distribution = distribution_exit(row, strategy_id=strategy_id)
     accepted = all(checks.values())
     plan = {}
     if accepted:
@@ -150,7 +195,9 @@ def signal_rows(previous, row, *, weekly, tick):
         "signal": label,
         "score": score,
         "confidence": score,
-        "trigger": "Heavy selling volume below EMA20" if distribution else label,
+        "trigger": f"Heavy selling volume below EMA{fast_span}"
+        if distribution
+        else label,
         "risk": plan,
         "entry_plan": plan,
         "evidence": checks,
@@ -159,10 +206,16 @@ def signal_rows(previous, row, *, weekly, tick):
     }
 
 
-def distribution_exit(row):
+def distribution_exit(row, *, strategy_id=STRATEGY_ID):
     fast, close, opening, volume, baseline = (
         number(row.get(key))
-        for key in ("EMA_20", "close", "open", "volume", "VOL_SMA_20_PREV")
+        for key in (
+            f"EMA_{parameters(strategy_id)[0]}",
+            "close",
+            "open",
+            "volume",
+            "VOL_SMA_20_PREV",
+        )
     )
     net = number(row.get("NET_VOLUME"))
     selling = (

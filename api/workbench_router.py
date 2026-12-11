@@ -26,6 +26,9 @@ class BasketJobRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     request_id: UUID
     send_to_paper: StrictBool = False
+    strategy_id: Literal["tf_netvol_ema_rsi_pivot", "tf_netvol_long_term"] = (
+        "tf_netvol_ema_rsi_pivot"
+    )
 
 
 class BasketJobControl(BaseModel):
@@ -212,7 +215,11 @@ def workbench_router(technical_getter, *, quote_getter=None, paper_auto_getter=N
             SCAN_LOCK.release()
 
     @router.get("/ema-pivot-basket")
-    def basket_scope():
+    def basket_scope(
+        strategy_id: Literal[
+            "tf_netvol_ema_rsi_pivot", "tf_netvol_long_term"
+        ] = "tf_netvol_ema_rsi_pivot",
+    ):
         from services.basket_paper_plan import VERSION as basket_version
         from services.ema_pivot_basket import BATCH_SIZE, UNIVERSE, snapshot
         from services.streak_scans import IST, _expected_bar
@@ -226,6 +233,7 @@ def workbench_router(technical_getter, *, quote_getter=None, paper_auto_getter=N
                 headers={"Cache-Control": "no-store"},
             )
         return {
+            "strategy_id": strategy_id,
             "universe": UNIVERSE,
             "count": len(names),
             "revision": revision,
@@ -271,6 +279,9 @@ def workbench_router(technical_getter, *, quote_getter=None, paper_auto_getter=N
         offset: Annotated[int, Query(ge=0)],
         run_id: Annotated[str | None, Query(pattern=r"^[a-f0-9-]{36}$")] = None,
         send_to_paper: bool = False,
+        strategy_id: Literal[
+            "tf_netvol_ema_rsi_pivot", "tf_netvol_long_term"
+        ] = "tf_netvol_ema_rsi_pivot",
     ):
         from services.basket_paper_handoff import enabled as basket_paper_enabled
         from services.streak_scans import IST, SCAN_LOCK
@@ -326,9 +337,10 @@ def workbench_router(technical_getter, *, quote_getter=None, paper_auto_getter=N
             )
             from services.basket_paper_plan import VERSION as basket_version
 
-            if (
-                stored
-                and stored["scope"].get("basket_policy_version") != basket_version
+            if stored and (
+                stored["scope"].get("basket_policy_version") != basket_version
+                or stored["scope"].get("strategy_id", "tf_netvol_ema_rsi_pivot")
+                != strategy_id
             ):
                 raise HTTPException(409, "Basket rules changed. Start a fresh scan.")
             if stored and len(stored["rows"]) > offset:
@@ -343,6 +355,7 @@ def workbench_router(technical_getter, *, quote_getter=None, paper_auto_getter=N
                     technical,
                     quote_getter,
                     candle_at=candle_at.isoformat(),
+                    strategy_id=strategy_id,
                 )
             rows = [{**row, "name": names[row["symbol"]]} for row in rows]
             if run_id and database is not None:
@@ -351,6 +364,7 @@ def workbench_router(technical_getter, *, quote_getter=None, paper_auto_getter=N
                     saved,
                     run_id,
                     {
+                        "strategy_id": strategy_id,
                         "universe": UNIVERSE,
                         "count": len(names),
                         "revision": revision,
@@ -395,7 +409,9 @@ def workbench_router(technical_getter, *, quote_getter=None, paper_auto_getter=N
         if request.send_to_paper and not enabled():
             raise HTTPException(409, "Strategy Basket paper handoff is disabled")
         try:
-            return background_worker.queue(request.request_id, request.send_to_paper)
+            return background_worker.queue(
+                request.request_id, request.send_to_paper, request.strategy_id
+            )
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from None
 

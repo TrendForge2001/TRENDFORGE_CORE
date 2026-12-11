@@ -88,9 +88,17 @@ def render_research_workspace(client, *, authorized, key, backtest=True):
                 "and trading costs. Reports disclose observed coverage and "
                 "independent account boundaries."
             )
-        if settings["strategy_id"] == "tf_netvol_ema_rsi_pivot":
+        if settings["strategy_id"] in {
+            "tf_netvol_ema_rsi_pivot",
+            "tf_netvol_long_term",
+        }:
             st.caption(
-                "Net Volume · EMA20/50 · RSI momentum · yearly Fibonacci "
+                (
+                    "Short Term NET VOLUME · EMA20/50 · Monthly Fibonacci "
+                    if settings["strategy_id"] == "tf_netvol_ema_rsi_pivot"
+                    else "Long Term NET VOLUME · EMA50/100 · Yearly Fibonacci "
+                )
+                + "RSI momentum · "
                 "bounce/breakout, higher-pivot targets and protective stops. "
                 "Daily NIFTY 500 paper execution; weekly research only."
             )
@@ -113,7 +121,10 @@ def render_research_workspace(client, *, authorized, key, backtest=True):
             )
         from webapp.scanner_reference import render_scanner_reference
 
-        if not backtest and settings["strategy_id"] != "tf_netvol_ema_rsi_pivot":
+        if not backtest and settings["strategy_id"] not in {
+            "tf_netvol_ema_rsi_pivot",
+            "tf_netvol_long_term",
+        }:
             render_scanner_reference()
     scope = (
         settings["horizon"],

@@ -1,10 +1,11 @@
-"""Daily Net Volume, EMA momentum and yearly Fibonacci basket."""
+"""Daily Net Volume variants with monthly or yearly Fibonacci pivots."""
 
 import hashlib
 from datetime import datetime
 
 import numpy as np
 
+from indicators.monthly_fibonacci import attach_monthly_levels, monthly_levels
 from indicators.yearly_fibonacci import annual_levels, attach_levels
 from providers.nse_broad_market_constituents import INDEX_CONFIGS
 from scanner import netvol_ema_rsi_pivot as netvol
@@ -28,25 +29,41 @@ def snapshot(catalog):
     return names, revision, bool(membership.get("stale"))
 
 
-def evaluate(bars):
-    if len(bars) < 50:
-        return {"status": "unavailable", "reason": "Fewer than 50 daily candles"}
-    pivots = annual_levels(bars)
-    frame = attach_levels(netvol.add_indicators(bars), pivots)
-    result = netvol.signal(frame, weekly=False, tick=0.05)
+def evaluate(bars, *, strategy_id=netvol.STRATEGY_ID):
+    fast_span, slow_span, period = netvol.parameters(strategy_id)
+    period_name = "yearly" if period == "YEAR" else "monthly"
+    if len(bars) < slow_span:
+        return {
+            "status": "unavailable",
+            "reason": f"Fewer than {slow_span} daily candles",
+        }
+    pivots = annual_levels(bars) if period == "YEAR" else monthly_levels(bars)
+    frame = (
+        attach_levels(netvol.add_indicators(bars), pivots)
+        if period == "YEAR"
+        else attach_monthly_levels(netvol.add_indicators(bars), pivots)
+    )
+    result = netvol.signal(frame, weekly=False, tick=0.05, strategy_id=strategy_id)
     values, checks = result["indicators"], result["evidence"]
     if not checks["native_indicator_warmup"]:
         return {"status": "unavailable", "reason": "Daily indicator warm-up incomplete"}
     ema_evidence = {
         "signal_close": values["close"],
-        "ema20": values["EMA_20"],
+        "ema20": values.get("EMA_20"),
         "ema50": values["EMA_50"],
+        "ema100": values.get("EMA_100"),
+        "fast_ema": values[f"EMA_{fast_span}"],
+        "slow_ema": values[f"EMA_{slow_span}"],
+        "strategy_id": strategy_id,
     }
     if not checks["ema_trend_and_extension"]:
         return {
             **ema_evidence,
             "status": "ema_filtered",
-            "reason": "EMA20 must exceed EMA50 and close must be within 8% above EMA20",
+            "reason": (
+                f"EMA{fast_span} must exceed EMA{slow_span} "
+                f"and close must be within 8% above EMA{fast_span}"
+            ),
         }
     volume, average = values["volume"], values["VOL_SMA_20_PREV"]
     close = values["close"]
@@ -79,11 +96,15 @@ def evaluate(bars):
                 if not checks[key]
             ),
         }
-    if not pivots.get(bars.index[-1].year):
+    if not pivots.get(
+        bars.index[-1].year
+        if period == "YEAR"
+        else str(bars.index[-1].tz_localize(None).to_period("M"))
+    ):
         return {
             **item,
             "status": "unavailable",
-            "reason": "Prior calendar-year pivot history unavailable",
+            "reason": f"Prior calendar-{period_name} pivot history unavailable",
         }
     if result["signal"] != "BUY":
         return {
@@ -94,12 +115,13 @@ def evaluate(bars):
                 message
                 for key, message in (
                     (
-                        "yearly_pivot_reclaim",
-                        "No completed bounce or breakout at yearly S1, P or R1",
+                        "pivot_reclaim",
+                        f"No completed bounce or breakout at {period_name} S1, P or R1",
                     ),
                     (
                         "headroom_to_first_target",
-                        "No valid stop and at least 1.5R to the first yearly target",
+                        f"No valid stop and at least 1.5R to the first "
+                        f"{period_name} target",
                     ),
                 )
                 if not checks[key]
@@ -107,6 +129,7 @@ def evaluate(bars):
         }
     previous = frame.iloc[-2]
     evidence = {
+        "strategy_id": strategy_id,
         "row": values,
         "previous": {
             key: number(previous.get(key)) for key in ("close", "RSI_WILDER_14")
@@ -126,7 +149,15 @@ def evaluate(bars):
     }
 
 
-def scan_batch(symbols, technical, quote_getter, *, candle_at, now=None):
+def scan_batch(
+    symbols,
+    technical,
+    quote_getter,
+    *,
+    candle_at,
+    now=None,
+    strategy_id=netvol.STRATEGY_ID,
+):
     now = now or datetime.now(IST)
     expected = _expected_bar(now, "1d")
     if expected.date().isoformat() != candle_at:
@@ -147,7 +178,7 @@ def scan_batch(symbols, technical, quote_getter, *, candle_at, now=None):
                 raise ValueError(
                     "Latest completed daily candle or valid OHLCV unavailable"
                 )
-            result = evaluate(bars)
+            result = evaluate(bars, strategy_id=strategy_id)
         except Exception:
             result = {
                 "status": "unavailable",

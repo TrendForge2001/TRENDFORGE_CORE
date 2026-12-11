@@ -62,10 +62,11 @@ class PortfolioBacktestService:
         )
         from scanner.gemini_policy import SWING as GEMINI_SWING
         from scanner.netvol_ema_rsi_pivot import STRATEGY_ID as NETVOL_ID
+        from scanner.netvol_ema_rsi_pivot import STRATEGY_IDS as NETVOL_IDS
         from scanner.vwma_yearly import STRATEGY_ID as VWMA_YEARLY_ID
         from scanner.weekly_floor import STRATEGY_ID as WEEKLY_FLOOR_ID
 
-        net_volume = strategy_id == NETVOL_ID
+        net_volume = strategy_id in NETVOL_IDS
         approved = active(strategy_id)
         overrides = {
             key: value
@@ -200,13 +201,24 @@ class PortfolioBacktestService:
                         from scanner.weekly_floor import local_now
 
                         frame = prepare_execution(
-                            completed, weekly=mode == "positional", now=now
+                            completed,
+                            weekly=mode == "positional",
+                            now=now,
+                            strategy_id=strategy_id,
                         )
                         cutoff = local_now(now) - pd.DateOffset(years=int(period[0]))
                         frame = frame.loc[frame.index >= cutoff]
-                        if not frame["signal_FIB_YEAR_P"].notna().any():
+                        if (
+                            not frame[
+                                "signal_FIB_YEAR_P"
+                                if strategy_id != NETVOL_ID
+                                else "signal_FIB_MONTH_P"
+                            ]
+                            .notna()
+                            .any()
+                        ):
                             raise ValueError(
-                                "Complete previous-year pivot history is required"
+                                "Complete previous-period pivot history is required"
                             )
                         required = set(frame.columns)
                     elif vwma_yearly:

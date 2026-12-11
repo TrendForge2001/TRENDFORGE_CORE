@@ -185,10 +185,9 @@ def test_comparison_summary_does_not_add_separate_account_profits():
 def test_archived_horizon_state_resets_and_daily_research_is_selectable(
     monkeypatch,
 ):
-    from scanner.netvol_ema_rsi_pivot import STRATEGY_ID
     from scanner.strategy_registry import get_strategy
 
-    weekly_name = get_strategy(STRATEGY_ID)["name"]
+    weekly_name = get_strategy("tf_netvol_long_term")["name"]
     daily_name = get_strategy("tf_netvol_ema_rsi_pivot")["name"]
 
     class Client:
@@ -217,7 +216,7 @@ def test_archived_horizon_state_resets_and_daily_research_is_selectable(
     app.selectbox[0].select(daily_name).run(timeout=15)
     assert not app.exception and len(app.selectbox) == 3
     assert any("1d candles" in item.value for item in app.caption)
-    assert any("yearly Fibonacci" in item.value for item in app.caption)
+    assert any("Monthly Fibonacci" in item.value for item in app.caption)
 
 
 def test_core_api_badge_uses_liveness_without_broker_or_admin_key(monkeypatch):

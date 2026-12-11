@@ -341,7 +341,7 @@ class VwmaYearlyBacktestEngine:
                         symbol,
                         max(float(row["open"]), position["partial_target"]),
                         stamp,
-                        "YEARLY_PIVOT_PARTIAL_PROFIT" if self.net_volume else "R1_PARTIAL_PROFIT",
+                        ("MONTHLY_PIVOT_PARTIAL_PROFIT" if strategy_id == "tf_netvol_ema_rsi_pivot" else "YEARLY_PIVOT_PARTIAL_PROFIT") if self.net_volume else "R1_PARTIAL_PROFIT",
                         position["quantity"] // 2,
                         limit=position["partial_target"],
                     )
@@ -365,7 +365,7 @@ class VwmaYearlyBacktestEngine:
                         symbol,
                         max(float(row["open"]), position["target"]),
                         stamp,
-                        "YEARLY_PIVOT_FINAL_TARGET" if self.net_volume else "R3_FINAL_TARGET",
+                        ("MONTHLY_PIVOT_FINAL_TARGET" if strategy_id == "tf_netvol_ema_rsi_pivot" else "YEARLY_PIVOT_FINAL_TARGET") if self.net_volume else "R3_FINAL_TARGET",
                         limit=position["target"],
                     )
 

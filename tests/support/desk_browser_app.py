@@ -43,7 +43,7 @@ def candles(*args, **kwargs):
 
 def scan(symbols, *args, **kwargs):
     time.sleep(0.08)
-    return [
+    rows = [
         {
             "symbol": name,
             "status": "candidate"
@@ -78,11 +78,11 @@ def scan(symbols, *args, **kwargs):
                     VOL_SMA_20_PREV=100,
                     NET_VOLUME=160,
                     NET_VOLUME_SUM_5=210,
-                    FIB_YEAR_S1=80,
-                    FIB_YEAR_P=90,
-                    FIB_YEAR_R1=99,
-                    FIB_YEAR_R2=110,
-                    FIB_YEAR_R3=120,
+                    FIB_MONTH_S1=80,
+                    FIB_MONTH_P=90,
+                    FIB_MONTH_R1=99,
+                    FIB_MONTH_R2=110,
+                    FIB_MONTH_R3=120,
                 ),
                 "previous": {"close": 97, "RSI_WILDER_14": 58},
             },
@@ -92,6 +92,20 @@ def scan(symbols, *args, **kwargs):
         }
         for name in symbols
     ]
+
+    strategy_id = kwargs.get("strategy_id", "tf_netvol_ema_rsi_pivot")
+    for row in rows:
+        row["strategy_id"] = strategy_id
+        row["signal_evidence"]["strategy_id"] = strategy_id
+        if strategy_id == "tf_netvol_long_term":
+            row["ema100"] = 99.3
+            evidence = row["signal_evidence"]["row"]
+            evidence["EMA_100"] = evidence["EMA_50"]
+            evidence["EMA_50"] = evidence.pop("EMA_20")
+            for key in list(evidence):
+                if key.startswith("FIB_MONTH_"):
+                    evidence[key.replace("FIB_MONTH_", "FIB_YEAR_")] = evidence.pop(key)
+    return rows
 
 
 basket.scan_batch = scan

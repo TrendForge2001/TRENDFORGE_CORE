@@ -87,3 +87,21 @@ workers. Tokens are not stored in batch requests, reports, or browser responses.
 The API secret and all execution permissions remain unchanged. A research-host
 restart clears the in-memory rotation; the next submission synchronizes it again.
 Already failed batches stay in history; submit a fresh scan after reconnecting.
+
+## Net Volume strategy variants
+
+| Strategy | Trend EMAs | Fibonacci reference |
+| --- | --- | --- |
+| Short Term NET VOLUME | 20 / 50 | Previous completed calendar month |
+| Long Term NET VOLUME | 50 / 100 | Previous completed calendar year |
+
+Both retain the existing RSI, signed-volume, pivot reclaim, reward/risk,
+protective-stop and staged-target rules. A long-term distribution exit uses
+EMA50 as its fast EMA. Reference levels are fixed from completed periods;
+current-month OHLC never contributes to that month's pivots.
+
+Paper trading selects one variant at a time, with separate position sections
+and the same shared account: at most two open positions and a ₹50,000 budget
+per trade. Stop entries before changing the selected variant. Existing positions
+retain their saved plan; v7 positions keep their yearly references. New scans
+use the v8 monthly/yearly policy, so prior saved scans cannot admit new entries.

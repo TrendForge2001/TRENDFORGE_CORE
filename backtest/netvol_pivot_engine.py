@@ -9,8 +9,8 @@ from scanner.weekly_floor import daily_history
 _SIGNAL_FIELDS = ("close", "low", *rules.INDICATORS)
 
 
-def prepare_execution(frame, *, weekly, now):
-    signals = rules.prepare(frame, weekly=weekly, now=now)
+def prepare_execution(frame, *, weekly, now, strategy_id=rules.STRATEGY_ID):
+    signals = rules.prepare(frame, weekly=weekly, now=now, strategy_id=strategy_id)
     daily = daily_history(frame, now=now)
     if weekly:
         # A completed week can only generate an order for the next observed
@@ -23,18 +23,20 @@ def prepare_execution(frame, *, weekly, now):
         signals.index = sessions.reindex(
             signals.index.tz_localize(None).to_period("W-SUN")
         ).array
-    inputs = signals[list(_SIGNAL_FIELDS)].add_prefix("signal_")
+    inputs = signals[["close", "low", *rules.indicator_keys(strategy_id)]].add_prefix(
+        "signal_"
+    )
     inputs["prior_signal_close"] = signals["close"].shift()
     inputs["prior_signal_rsi"] = signals["RSI_WILDER_14"].shift()
     return daily.join(inputs)
 
 
 class NetVolumePivotBacktestEngine(VwmaYearlyBacktestEngine):
-    VERSION = "net-volume-pivot-backtest-v2"
+    VERSION = "net-volume-pivot-backtest-v3-monthly-yearly"
     net_volume = True
 
     def validate(self, strategy_id, mode, interval, frames):
-        if strategy_id != rules.STRATEGY_ID or (mode, interval) not in {
+        if strategy_id not in rules.STRATEGY_IDS or (mode, interval) not in {
             ("swing", "1d"),
             ("positional", "1wk"),
         }:
@@ -44,7 +46,10 @@ class NetVolumePivotBacktestEngine(VwmaYearlyBacktestEngine):
 
     def indicator_keys(self, strategy_id):
         return (
-            *("signal_" + name for name in _SIGNAL_FIELDS),
+            *(
+                "signal_" + name
+                for name in ("close", "low", *rules.indicator_keys(strategy_id))
+            ),
             "prior_signal_close",
             "prior_signal_rsi",
         )
@@ -54,13 +59,20 @@ class NetVolumePivotBacktestEngine(VwmaYearlyBacktestEngine):
 
         if number(row.get("prior_signal_close")) is None:
             return {"signal": "WAIT"}
-        native = {name: row["signal_" + name] for name in _SIGNAL_FIELDS}
+        native = {
+            name: row["signal_" + name]
+            for name in ("close", "low", *rules.indicator_keys(strategy_id))
+        }
         prior = {
             "close": row["prior_signal_close"],
             "RSI_WILDER_14": row["prior_signal_rsi"],
         }
         result = rules.signal_rows(
-            prior, native, weekly=context.mode == "positional", tick=context.tick_size
+            prior,
+            native,
+            weekly=context.mode == "positional",
+            tick=context.tick_size,
+            strategy_id=strategy_id,
         )
         return {
             **result,
@@ -72,7 +84,7 @@ class NetVolumePivotBacktestEngine(VwmaYearlyBacktestEngine):
         plan = rules.fill_plan(
             candidate["entry_plan"],
             fill,
-            candidate["signal_row"]["signal_EMA_20"],
+            candidate["signal_row"][f"signal_EMA_{rules.parameters(strategy_id)[0]}"],
             weekly=context.mode == "positional",
         )
         if plan:

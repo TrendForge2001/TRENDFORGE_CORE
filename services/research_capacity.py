@@ -12,6 +12,7 @@ ESTIMATED_BARS = {"30d": 550, "45d": 825, "60d": 1100, "1y": 270, "2y": 540, "5y
 def estimated_rows(settings):
     from scanner.annual_exit_policy import AFFECTED
     from scanner.approved_strategies import active
+    from scanner.netvol_ema_rsi_pivot import LONG_STRATEGY_ID as NETVOL_LONG_ID
     from scanner.netvol_ema_rsi_pivot import STRATEGY_ID as NETVOL_ID
     from scanner.vwma_yearly import STRATEGY_ID as VWMA_YEARLY_ID
     from scanner.weekly_floor import STRATEGY_ID, local_now
@@ -29,7 +30,8 @@ def estimated_rows(settings):
         )
     return ESTIMATED_BARS[
         "5y"
-        if settings.get("strategy_id") in {STRATEGY_ID, VWMA_YEARLY_ID, NETVOL_ID}
+        if settings.get("strategy_id")
+        in {STRATEGY_ID, VWMA_YEARLY_ID, NETVOL_ID, NETVOL_LONG_ID}
         else settings["period"]
     ]
 

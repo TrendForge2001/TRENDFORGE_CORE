@@ -528,7 +528,7 @@ class TechnicalTradingService:
         from scanner.vwma_yearly import STRATEGY_ID as VWMA_YEARLY_ID
         from scanner.weekly_floor import STRATEGY_ID as WEEKLY_FLOOR_ID
 
-        is_netvol = strategy_id == netvol.STRATEGY_ID
+        is_netvol = strategy_id in netvol.STRATEGY_IDS
         approved = active(strategy_id)
         shared_annual = strategy_id in AFFECTED
         vwma_yearly = strategy_id == VWMA_YEARLY_ID
@@ -618,7 +618,10 @@ class TechnicalTradingService:
                     )
                 if is_netvol:
                     frame = netvol.prepare(
-                        completed, weekly=weekly_netvol, now=observed_now
+                        completed,
+                        weekly=weekly_netvol,
+                        now=observed_now,
+                        strategy_id=strategy_id,
                     )
                 elif vwma_yearly:
                     from scanner.vwma_yearly import prepare_daily
@@ -643,7 +646,12 @@ class TechnicalTradingService:
                             now=observed_now,
                         )
                 signal = (
-                    netvol.signal(frame, weekly=weekly_netvol, tick=tick_size)
+                    netvol.signal(
+                        frame,
+                        weekly=weekly_netvol,
+                        tick=tick_size,
+                        strategy_id=strategy_id,
+                    )
                     if is_netvol
                     else latest_signal(frame, profile)
                     if strategy_id is None
