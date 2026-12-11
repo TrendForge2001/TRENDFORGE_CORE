@@ -869,7 +869,7 @@ def trade_plan(report):
     refs = (report.get("trade_plan") or {}).get("indicator_references") or {}
     refs_html = (
         (
-            "<details><summary>Current indicator and yearly pivot references</summary>"
+            "<details><summary>Indicator and Fibonacci pivot references</summary>"
             + bullets(
                 [
                     key.replace("_", " ") + ": " + money(value)

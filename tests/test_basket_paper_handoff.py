@@ -17,7 +17,7 @@ from services.streak_scans import IST, _expected_bar
 from tests.test_pc_paper_account_policy import book as book
 
 NOW = datetime(2026, 12, 2, 10, 0, tzinfo=IST)
-LEVELS = {"P": 99, "S1": 95, "S2": 91, "S3": 87, "R1": 113, "R2": 122, "R3": 136}
+LEVELS = {"P": 99, "S1": 95, "S2": 94, "S3": 87, "R1": 113, "R2": 122, "R3": 136}
 
 
 def queue(book, *, paper=True, candle_at=None):

@@ -87,6 +87,7 @@ def audit(row):
         )
     result = {
         "version": "paper-fill-audit-v1",
+        "verification_scope": "fill_accounting_only",
         "status": "LIMITED_EVIDENCE",
         "accounting_status": "LIMITED_EVIDENCE",
         "strategy": identity(row, plan=plan),
@@ -224,9 +225,16 @@ def audit(row):
     if stop is not None and stop > 0:
         result["adverse_distance_from_stop"] = max(0.0, sign * (stop - exit_price))
         result["stop_note"] = (
-            "Conditional references wait for approved indicator/candle confirmation. "
-            "A trigger price does not guarantee the fill price; observed "
-            "quotes and modeled slippage determine the fill."
+            (
+                "Conditional stops wait for approved candle/indicator confirmation. "
+                if plan.get("stop_is_resting_order") is False
+                else "A protective price stop exits on an observed quote "
+                "at or beyond the stop. "
+                if plan.get("stop_is_resting_order") is True
+                else "The saved evidence does not identify the stop mechanism. "
+            )
+            + "A trigger price does not guarantee the fill price; observed quotes "
+            "and modeled slippage determine the fill."
         )
     result["failures"] = [key for key, passed in checks.items() if not passed]
     financial_missing = {

@@ -12,18 +12,14 @@ from services.paper_quote_monitor import PaperQuoteMonitor
 class FakePaper:
     def __init__(self, positions=None):
         self.runtime = SimpleNamespace(
-            portfolio=SimpleNamespace(
-                positions=dict(positions or {})
-            )
+            portfolio=SimpleNamespace(positions=dict(positions or {}))
         )
         self.monitor_calls = []
 
     def monitor(self, quotes, now=None):
         self.monitor_calls.append((dict(quotes), now))
         closed = []
-        for symbol in list(
-            self.runtime.portfolio.positions
-        ):
+        for symbol in list(self.runtime.portfolio.positions):
             if symbol in quotes:
                 closed.append(
                     {
@@ -38,9 +34,7 @@ class FakePaper:
                 )
         return {
             "closed": closed,
-            "open_positions": len(
-                self.runtime.portfolio.positions
-            ),
+            "open_positions": len(self.runtime.portfolio.positions),
             "total_pnl": 125.0,
         }
 
@@ -75,9 +69,7 @@ def test_tick_is_idle_without_open_positions():
         idle_interval_seconds=5,
     )
 
-    result = monitor.tick(
-        now=datetime(2026, 10, 16, 10, 0)
-    )
+    result = monitor.tick(now=datetime(2026, 10, 16, 10, 0))
 
     assert result["status"] == "idle"
     assert kite.validate_calls == 0
@@ -102,15 +94,11 @@ def test_tick_reads_kite_ltp_and_delegates_paper_exit():
         idle_interval_seconds=5,
     )
 
-    result = monitor.tick(
-        now=datetime(2026, 10, 16, 10, 0)
-    )
+    result = monitor.tick(now=datetime(2026, 10, 16, 10, 0))
 
     assert kite.validate_calls == 1
     assert kite.ltp_calls == [["NSE:TCS"]]
-    assert paper.monitor_calls[0][0] == {
-        "TCS": 3150.25
-    }
+    assert paper.monitor_calls[0][0] == {"TCS": 3150.25}
     assert result["status"] == "monitored"
     assert result["closed"][0]["symbol"] == "TCS"
     assert monitor.quote_success_count == 1
@@ -142,9 +130,7 @@ def test_tick_fails_closed_when_any_open_symbol_has_no_quote():
         RuntimeError,
         match="INFY",
     ):
-        monitor.tick(
-            now=datetime(2026, 10, 16, 10, 0)
-        )
+        monitor.tick(now=datetime(2026, 10, 16, 10, 0))
 
     assert paper.monitor_calls == []
     assert monitor.quote_failure_count == 1
@@ -164,9 +150,7 @@ def test_quote_auth_failure_is_observable():
         RuntimeError,
         match="expired token",
     ):
-        monitor.tick(
-            now=datetime(2026, 10, 16, 10, 0)
-        )
+        monitor.tick(now=datetime(2026, 10, 16, 10, 0))
 
     health = monitor.health()
     assert health["quote_failure_count"] == 1
@@ -240,3 +224,32 @@ def test_render_fresh_monitor_isolates_stale_quote_and_pauses_outside_market():
     assert result["status"] == "market_closed"
     assert worker.health()["last_error"] is None
     assert len(calls) == len(paper.monitor_calls) == 1
+
+
+def test_stop_exit_records_observed_quote_and_poll_timing(caplog):
+    import json
+
+    paper = FakePaper({"UBL": object()})
+    original = paper.monitor
+
+    def stop(quotes, **kwargs):
+        result = original(quotes, **kwargs)
+        result["closed"][0].update(reason="STOPLOSS", trade_id=5, exit_price=1295.352)
+        return result
+
+    paper.monitor = stop
+    monitor = PaperQuoteMonitor(
+        paper, FakeKite({"NSE:UBL": {"last_price": 1296}}), enabled=True
+    )
+    monitor.last_poll_at = "2026-12-11T15:29:45+05:30"
+    monitor.tick(now=datetime.fromisoformat("2026-12-11T15:29:51+05:30"))
+    payload = next(
+        json.loads(r.message.split("paper_price_exit ", 1)[1])
+        for r in caplog.records
+        if r.message.startswith("paper_price_exit ")
+    )
+    assert payload["symbol"] == "UBL" and payload["trade_id"] == 5
+    assert payload["raw_price"] == 1296 and payload["fill_price"] == 1295.352
+    assert payload["previous_poll_at"].endswith("15:29:45+05:30")
+    assert payload["observed_at"].endswith("15:29:51+05:30")
+    assert payload["provider_quote_at"] is None

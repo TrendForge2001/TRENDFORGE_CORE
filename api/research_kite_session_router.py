@@ -14,7 +14,7 @@ from services.research_kite_session import (
 )
 
 
-def research_kite_session_router():
+def research_kite_session_router(*, provider_getter=None):
     router = APIRouter(dependencies=[Depends(require_admin_api_key)])
 
     @router.post(SESSION_PATH, include_in_schema=False)
@@ -30,7 +30,15 @@ def research_kite_session_router():
 
         try:
             payload = json.loads(raw)
-            result = await asyncio.to_thread(accept_session, payload)
+            result = await asyncio.to_thread(
+                accept_session,
+                payload,
+                **(
+                    {"provider_getter": provider_getter}
+                    if provider_getter is not None
+                    else {}
+                ),
+            )
         except (ValueError, TypeError, UnicodeError) as error:
             message = (
                 str(error)

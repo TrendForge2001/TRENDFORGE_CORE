@@ -105,3 +105,43 @@ and the same shared account: at most two open positions and a ₹50,000 budget
 per trade. Stop entries before changing the selected variant. Existing positions
 retain their saved plan; v7 positions keep their yearly references. New scans
 use the v8 monthly/yearly policy, so prior saved scans cannot admit new entries.
+
+## Net Volume S2/S3 stop correction (v9)
+
+New Short Term and Long Term Net Volume plans use one tick below S2 when it is
+positive and below entry; otherwise they try S3. They never substitute a nearer
+EMA, P, S1 or R1 to pass the first-target 1.5R test. That test is evaluated on
+the completed signal candle and checked again against the actual paper fill.
+Monthly and yearly reference periods, other momentum rules, fixed ₹50,000
+allocations and the shared two-position limit remain unchanged.
+
+Saved v4–v8 positions retain their recorded plan. Older saved scans must be
+rerun under v9 before admission. The UBL entry recorded on 11 December 2026 is
+a regression fixture: v8 restores its ₹1,299.70 R1 stop, while v9 rejects it
+because the S2 stop leaves less than 1.5R to the first target.
+
+`paper_price_exit` log events correlate stop exits with trade ID, raw price,
+modeled fill, poll start, observation time, previous poll and provider quote
+time when supplied. They record the observed breach, not the unknown first
+market tick crossing the stop. Accounting verification is explicitly scoped
+to fills; a hard stop's report note no longer describes a conditional exit.
+
+## Additional report reference levels and report recovery
+
+R4/R5/R6 use P + range × 1.272/1.618/2.0; S4/S5/S6 use the matching subtraction.
+Here range = prior-period R3 − P. Only positive, finite reference levels are
+shown. These custom extensions do not replace the first normal target, change
+entry eligibility, or activate automatic trailing. Monthly/yearly periods follow
+the selected strategy. Report indicators, chart references and basket trade-plan
+views expose the additional levels.
+
+Temporary/unavailable stock reports have a 15-second negative cache rather than
+a five-minute cache. Successful completed-candle reports retain the normal cache.
+Provider errors are classified into bounded public diagnostics without printing
+upstream response bodies or credentials. Legacy bulk validation cannot auto-start
+on the paper host; research belongs on its dedicated service.
+
+An explicit one-use `TRENDFORGE_STOCK_REPORT_PROBE_ID` enables a read-only live
+acceptance probe after startup readiness work. It checks both report horizons
+for `TRENDFORGE_STOCK_REPORT_PROBE_SYMBOL` (default UBL) and RELIANCE, logs only
+availability/count diagnostics, and submits no orders.

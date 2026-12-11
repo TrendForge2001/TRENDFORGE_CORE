@@ -44,6 +44,7 @@ def capture(frame, *, horizon, now):
         "volume",
         "close",
         *("FIB_YEAR_" + key for key in ("P", "S1", "S2", "S3", "R1", "R2", "R3")),
+        *("FIB_MONTH_" + key for key in ("P", "S1", "S2", "S3", "R1", "R2", "R3")),
     )
     assessed = assess_technical(
         technical_evidence(frame, horizon=horizon, now=now),

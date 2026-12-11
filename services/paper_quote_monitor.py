@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 from datetime import datetime, time
 from math import isfinite
 from typing import Any
 from zoneinfo import ZoneInfo
-
+import contextlib
 
 LOG = logging.getLogger(__name__)
 
@@ -154,10 +155,7 @@ class PaperQuoteMonitor:
                     row = raw[key]
                     break
 
-            if isinstance(row, dict):
-                price = row.get("last_price")
-            else:
-                price = row
+            price = row.get("last_price") if isinstance(row, dict) else row
 
             if price is None:
                 continue
@@ -218,6 +216,7 @@ class PaperQuoteMonitor:
     ) -> dict[str, Any]:
         current = now or datetime.now(self.MARKET_TZ)
         self.iterations += 1
+        previous_poll_at = self.last_poll_at
         self.last_poll_at = current.isoformat()
 
         symbols = self._open_symbols()
@@ -266,10 +265,8 @@ class PaperQuoteMonitor:
                     raise RuntimeError("No fresh Kite quotes for open paper positions")
             else:
                 quotes = self._fetch_quotes(symbols)
-            result = self.paper_service.monitor(
-                quotes,
-                now=current,
-            )
+            observed_at = current if now is not None else datetime.now(self.MARKET_TZ)
+            result = self.paper_service.monitor(quotes, now=observed_at)
         except Exception as exc:
             self.quote_failure_count += 1
             self.last_error_at = current.isoformat()
@@ -294,6 +291,37 @@ class PaperQuoteMonitor:
             raise
 
         closed = list(result.get("closed") or [])
+        for trade in closed:
+            if trade.get("reason") != "STOPLOSS":
+                continue
+            symbol = trade.get("symbol")
+            source = raw.get(f"NSE:{symbol}", {}) if callable(fetch_partial) else {}
+            stamp = source.get("timestamp") if isinstance(source, dict) else None
+            try:
+                stamp = (
+                    stamp
+                    if isinstance(stamp, datetime)
+                    else datetime.fromisoformat(str(stamp))
+                ).isoformat()
+            except (ValueError, TypeError):
+                stamp = None
+            LOG.warning(
+                "paper_price_exit %s",
+                json.dumps(
+                    {
+                        "trade_id": trade.get("trade_id"),
+                        "symbol": symbol,
+                        "reason": "STOPLOSS",
+                        "poll_started_at": current.isoformat(),
+                        "observed_at": observed_at.isoformat(),
+                        "previous_poll_at": previous_poll_at,
+                        "provider_quote_at": stamp,
+                        "raw_price": quotes.get(symbol),
+                        "fill_price": trade.get("exit_price"),
+                    },
+                    sort_keys=True,
+                ),
+            )
 
         strategy_result = None
         strategy_monitor = self.strategy_monitor
@@ -348,10 +376,8 @@ class PaperQuoteMonitor:
         )
         if not callable(method):
             return
-        try:
+        with contextlib.suppress(Exception):
             method(error=error)
-        except Exception:
-            pass
 
     async def _run(self) -> None:
         self._running = True
@@ -369,13 +395,11 @@ class PaperQuoteMonitor:
                     except Exception:
                         delay = self.poll_interval_seconds
 
-                try:
+                with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(
                         self._stop_event.wait(),
                         timeout=delay,
                     )
-                except asyncio.TimeoutError:
-                    pass
         finally:
             self._running = False
 

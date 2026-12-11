@@ -30,7 +30,7 @@ def indicator_keys(strategy_id=STRATEGY_ID):
         "VOL_SMA_20_PREV",
         "NET_VOLUME",
         "NET_VOLUME_SUM_5",
-        *(f"FIB_{period}_{key}" for key in ("S1", "P", "R1", "R2", "R3")),
+        *(f"FIB_{period}_{key}" for key in ("S1", "S2", "S3", "P", "R1", "R2", "R3")),
     )
 
 
@@ -91,7 +91,14 @@ def signal(frame, *, weekly, tick, strategy_id=STRATEGY_ID):
 
 
 def signal_rows(
-    previous, row, *, weekly, tick, strategy_id=STRATEGY_ID, legacy_yearly=False
+    previous,
+    row,
+    *,
+    weekly,
+    tick,
+    strategy_id=STRATEGY_ID,
+    legacy_yearly=False,
+    legacy_stop=False,
 ):
     from scanner.approved_strategies import tick_price
 
@@ -123,7 +130,8 @@ def signal_rows(
     average_rsi = values["RSI_SMA_5"]
     net, flow = values["NET_VOLUME"], values["NET_VOLUME_SUM_5"]
     pivots = {
-        key: values[f"FIB_{period}_{key}"] for key in ("S1", "P", "R1", "R2", "R3")
+        key: values[f"FIB_{period}_{key}"]
+        for key in ("S1", "S2", "S3", "P", "R1", "R2", "R3")
     }
     touched = [
         level
@@ -137,19 +145,31 @@ def signal_rows(
         for level in (pivots["R1"], pivots["R2"], pivots["R3"])
         if level is not None and level > close
     ]
-    supports = [
-        level
-        for level in (slow, *pivots.values())
-        if level is not None and 0 < level < close
-    ]
-    stop = tick_price(max(supports) - tick, tick, False) if supports else None
-    if weekly:
-        low = values["low"]
-        stop = (
-            tick_price(min(low - 0.05, slow), tick, False)
-            if low is not None and slow is not None
-            else None
-        )
+    if legacy_stop:
+        supports = [
+            level
+            for level in (slow, *pivots.values())
+            if level is not None and 0 < level < close
+        ]
+        stop = tick_price(max(supports) - tick, tick, False) if supports else None
+        if weekly:
+            low = values["low"]
+            stop = (
+                tick_price(min(low - 0.05, slow), tick, False)
+                if low is not None and slow is not None
+                else None
+            )
+    else:
+        # Never substitute a nearer EMA, P, S1 or resistance to pass headroom.
+        stop, stop_name = None, None
+        for key in ("S2", "S3"):
+            reference = pivots[key]
+            if reference is None or not 0 < reference < close:
+                continue
+            candidate = tick_price(reference - tick, tick, False)
+            if 0 < candidate < close:
+                stop, stop_name = candidate, key
+                break
     risk = close - stop if stop is not None and 0 < stop < close else None
     room = (targets[0] - close) / risk if targets and risk else None
     checks = {
@@ -188,6 +208,7 @@ def signal_rows(
             "reward_risk": room,
             "entry_pivot": max(touched),
             "pivot_levels": pivots,
+            **({"stop_reference_name": stop_name} if not legacy_stop else {}),
         }
     label = "BUY" if accepted else "EXIT" if distribution else "WAIT"
     score = round(100 * sum(checks.values()) / len(checks), 2)

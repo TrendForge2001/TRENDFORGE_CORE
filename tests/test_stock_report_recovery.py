@@ -262,3 +262,27 @@ def test_closed_session_quote_returns_specific_blocker_instead_of_service_outage
     assert detail["orders_submitted"] == 0
     assert "Outside trading hours" in detail["message"]
     assert "SERVICE_UNAVAILABLE" not in response.text
+
+
+@pytest.mark.parametrize(
+    ("horizon", "strategy_id"),
+    [("short_term", "tf_netvol_ema_rsi_pivot"), ("long_term", "tf_netvol_long_term")],
+)
+def test_net_volume_reports_keep_prices_and_display_extended_references(
+    real_service, horizon, strategy_id
+):
+    _, reports, _, notifications = real_service
+    report = reports.build("EXAMPLE", horizon=horizon, strategy_id=strategy_id, now=NOW)
+    assert report["price"]["value"] is not None
+    assert report["market_error"] is None
+    assert report["candles"]
+    levels = report["trade_plan"]["pivot_levels"]
+    assert {"R4", "R5", "R6"}.issubset(levels)
+    assert levels["R3"] < levels["R4"] < levels["R5"] < levels["R6"]
+    for index, ratio in [(4, 1.272), (5, 1.618), (6, 2.0)]:
+        expected = levels["P"] - ratio * (levels["R3"] - levels["P"])
+        if expected > 0:
+            assert levels[f"S{index}"] == pytest.approx(expected)
+        else:
+            assert f"S{index}" not in levels
+    assert not notifications and not report["broker_orders_allowed"]

@@ -27,11 +27,13 @@ def net_volume_frame():
         VOL_SMA_20_PREV=100,
         NET_VOLUME=160,
         NET_VOLUME_SUM_5=210,
-        FIB_MONTH_S1=90,
-        FIB_MONTH_P=100,
-        FIB_MONTH_R1=110,
-        FIB_MONTH_R2=125,
-        FIB_MONTH_R3=140,
+        FIB_MONTH_S1=110,
+        FIB_MONTH_S2=105,
+        FIB_MONTH_S3=100,
+        FIB_MONTH_P=115,
+        FIB_MONTH_R1=125,
+        FIB_MONTH_R2=140,
+        FIB_MONTH_R3=155,
     )
     return pd.DataFrame(
         [{**row, "close": 107, "RSI_WILDER_14": 58}, row],

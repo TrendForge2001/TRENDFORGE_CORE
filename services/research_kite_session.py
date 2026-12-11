@@ -75,9 +75,7 @@ def accept_session(payload, *, client_factory=None, provider_getter=None):
         except Exception:
             raise ResearchSessionUnavailable("Kite authentication failed") from None
         if provider_getter is None:
-            from providers.provider_factory import ProviderFactory
-
-            provider_getter = ProviderFactory()._default_kite
+            raise ResearchSessionUnavailable("Research quote provider is unavailable")
         provider = provider_getter()
         if provider.access_token != token:
             provider.set_access_token(token)

@@ -5,6 +5,7 @@ from datetime import datetime
 
 import numpy as np
 
+from indicators.fibonacci_extensions import extend_levels
 from indicators.monthly_fibonacci import attach_monthly_levels, monthly_levels
 from indicators.yearly_fibonacci import annual_levels, attach_levels
 from providers.nse_broad_market_constituents import INDEX_CONFIGS
@@ -120,7 +121,7 @@ def evaluate(bars, *, strategy_id=netvol.STRATEGY_ID):
                     ),
                     (
                         "headroom_to_first_target",
-                        f"No valid stop and at least 1.5R to the first "
+                        f"No valid S2/S3 stop or less than 1.5R to the first "
                         f"{period_name} target",
                     ),
                 )
@@ -144,8 +145,14 @@ def evaluate(bars, *, strategy_id=netvol.STRATEGY_ID):
         "exit": plan["partial_target"] or plan["target2"],
         "final_exit": plan["target2"],
         "stop_reference": plan["stoploss"],
+        "stop_reference_name": plan.get("stop_reference_name"),
         "first_target_r": plan["reward_risk"],
         "signal_evidence": evidence,
+        "pivot_extensions": {
+            k: v
+            for k, v in extend_levels(plan["pivot_levels"]).items()
+            if k in {"R4", "R5", "R6", "S4", "S5", "S6"}
+        },
     }
 
 

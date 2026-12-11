@@ -13,13 +13,15 @@ NET_VOLUME_V4 = "ema-net-volume-pivot-basket-paper-v4"
 NET_VOLUME_V5 = "ema-net-volume-pivot-basket-paper-v5"
 NET_VOLUME_V6 = "ema-net-volume-pivot-basket-paper-v6-nifty500"
 NET_VOLUME_V7 = "ema-net-volume-pivot-basket-paper-v7-fixed-50000"
-VERSION = "net-volume-basket-paper-v8-monthly-yearly"
+NET_VOLUME_V8 = "net-volume-basket-paper-v8-monthly-yearly"
+VERSION = "net-volume-basket-paper-v9-s2-s3-stops"
 FIXED_ALLOCATION = 50_000.0
 NET_VOLUME_VERSIONS = {
     NET_VOLUME_V4,
     NET_VOLUME_V5,
     NET_VOLUME_V6,
     NET_VOLUME_V7,
+    NET_VOLUME_V8,
     VERSION,
 }
 SUPPORTED_VERSIONS = {
@@ -266,7 +268,7 @@ def net_volume_plan(evidence, price, version):
 
     strategy_id = (
         evidence.get("strategy_id", ACTIVE_STRATEGY_ID)
-        if version == VERSION
+        if version in {NET_VOLUME_V8, VERSION}
         else ACTIVE_STRATEGY_ID
     )
     row = evidence["row"]
@@ -276,7 +278,8 @@ def net_volume_plan(evidence, price, version):
         weekly=False,
         tick=0.05,
         strategy_id=strategy_id,
-        legacy_yearly=version != VERSION,
+        legacy_yearly=version not in {NET_VOLUME_V8, VERSION},
+        legacy_stop=version != VERSION,
     )
     plan = fill_plan(
         result["entry_plan"],
@@ -290,11 +293,13 @@ def net_volume_plan(evidence, price, version):
     return {
         **plan,
         "strategy_id": strategy_id
-        if version in {NET_VOLUME_V6, NET_VOLUME_V7, VERSION}
+        if version in {NET_VOLUME_V6, NET_VOLUME_V7, NET_VOLUME_V8, VERSION}
         else STRATEGY_ID,
         "policy_version": version,
         "post_partial_stop": price * PARTIAL_STOP_MULTIPLIER
-        if partial and version in {NET_VOLUME_V5, NET_VOLUME_V6, NET_VOLUME_V7, VERSION}
+        if partial
+        and version
+        in {NET_VOLUME_V5, NET_VOLUME_V6, NET_VOLUME_V7, NET_VOLUME_V8, VERSION}
         else None,
         "signal_evidence": evidence,
         "mode": "swing",
@@ -311,7 +316,7 @@ def net_volume_plan(evidence, price, version):
         "capital_fraction_cap": 0.5,
         **(
             {"position_sizing": "fixed_capital", "fixed_allocation": FIXED_ALLOCATION}
-            if version in {NET_VOLUME_V7, VERSION}
+            if version in {NET_VOLUME_V7, NET_VOLUME_V8, VERSION}
             else {}
         ),
     }

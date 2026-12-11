@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
+from indicators.fibonacci_extensions import extend_levels
 from providers.company_report_provider import CompanyReportProvider
 from scanner.strategy_horizons import horizon_strategy
 from scanner.strategy_registry import REGISTRY_VERSION, get_strategy
@@ -164,7 +165,13 @@ class StockReportService:
         key = (symbol, horizon, settings["strategy_id"], latest_completed_session(now))
         with self._lock:
             cached = self._cache.get(key)
-            if cached and not force_refresh and time.monotonic() - cached[0] < 300:
+            ttl = (
+                15
+                if cached
+                and (not cached[1].get("candles") or cached[1].get("market_error"))
+                else 300
+            )
+            if cached and not force_refresh and time.monotonic() - cached[0] < ttl:
                 return deepcopy(cached[1])
             result = self._build(symbol, settings, definition, now)
             self._cache[key] = (time.monotonic(), deepcopy(result))
@@ -197,7 +204,7 @@ class StockReportService:
             LOG.warning(
                 "stock_report_scan_unavailable error_type=%s", type(exc).__name__
             )
-            market_error = provider_detail(type(exc).__name__)
+            market_error = provider_detail(exc)
         captured = technical.pop("_report_evidence", None)
         assessed = {
             "status": "UNAVAILABLE",
@@ -252,7 +259,7 @@ class StockReportService:
                 LOG.warning(
                     "stock_report_chart_unavailable error_type=%s", type(exc).__name__
                 )
-                market_error = market_error or provider_detail(type(exc).__name__)
+                market_error = market_error or provider_detail(exc)
         if technical.get("signal") == "ERROR" or technical.get("data_status") in {
             "UNAVAILABLE",
             "STALE",
@@ -312,6 +319,27 @@ class StockReportService:
             for k, v in levels.items()
             if (value := finite(v)) is not None and value > 0
         }
+        if settings["strategy_id"] in {
+            "tf_netvol_ema_rsi_pivot",
+            "tf_netvol_long_term",
+        }:
+            levels = extend_levels(levels)
+            prefix = (
+                "FIB_MONTH_"
+                if settings["strategy_id"] == "tf_netvol_ema_rsi_pivot"
+                else "FIB_YEAR_"
+            )
+            technical.setdefault("indicators", {}).update(
+                {prefix + k: v for k, v in levels.items()}
+            )
+        if market_error:
+            LOG.warning(
+                "stock_report_data_status symbol=%s strategy_id=%s code=%s candles=%s",
+                symbol,
+                settings["strategy_id"],
+                market_error.get("data_code"),
+                len(candles),
+            )
         support = max((v for v in levels.values() if close and v < close), default=None)
         resistance = min(
             (v for v in levels.values() if close and v > close), default=None

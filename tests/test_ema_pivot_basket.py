@@ -28,14 +28,14 @@ def test_filters_then_pivot_and_reward_room(monkeypatch):
     assert filtered["status"] == "momentum_filtered"
     assert filtered["rsi_passed"] and not filtered["volume_passed"]
     bars.loc[bars.index[-1], "volume"] = 160
-    pivot = dict(P=100.3, R1=103, R2=105, R3=108, S1=99.9, S2=98, S3=97)
+    pivot = dict(P=100.3, R1=103, R2=105, R3=108, S1=99.9, S2=99, S3=97)
     monkeypatch.setattr(
         ema_pivot_basket, "monthly_levels", lambda _: {"2026-11": pivot}
     )
     result = ema_pivot_basket.evaluate(bars)
     assert result["status"] == "candidate"
     assert result["entry"] == 100.5 and result["exit"] == 103
-    assert result["stop_reference"] == 100.25
+    assert result["stop_reference"] == 98.95
 
     pivot["R1"] = 100.65
     low_reward = ema_pivot_basket.evaluate(bars)

@@ -30,26 +30,30 @@ def test_scanner_routes_and_yearly_targets():
         "VOL_SMA_20_PREV": 100,
         "NET_VOLUME": 160,
         "NET_VOLUME_SUM_5": 210,
-        "FIB_MONTH_S1": 90,
-        "FIB_MONTH_P": 100,
-        "FIB_MONTH_R1": 110,
-        "FIB_MONTH_R2": 125,
-        "FIB_MONTH_R3": 140,
+        "FIB_MONTH_S1": 110,
+        "FIB_MONTH_S2": 105,
+        "FIB_MONTH_S3": 100,
+        "FIB_MONTH_P": 115,
+        "FIB_MONTH_R1": 125,
+        "FIB_MONTH_R2": 140,
+        "FIB_MONTH_R3": 155,
     }
     frame = pd.DataFrame([{**row, "close": 107, "RSI_WILDER_14": 58}, row])
     plan = strategy.signal(frame, weekly=False, tick=0.05)["entry_plan"]
     assert plan["partial_target"] == 125
     assert plan["target2"] == 140
-    assert plan["stoploss"] == pytest.approx(109.95)
-    assert plan["sizing_distance"] == pytest.approx(112 * 0.035)
-    frame.loc[1, "FIB_MONTH_R2"] = 111
+    assert plan["stoploss"] == pytest.approx(104.95)
+    assert plan["sizing_distance"] == pytest.approx(112 - 104.95)
+    frame.loc[1, ["FIB_MONTH_R1", "FIB_MONTH_R2", "FIB_MONTH_R3"]] = [111, 111, 140]
     plan = strategy.signal(frame, weekly=True, tick=0.05)["entry_plan"]
     assert plan["target2"] == 140
     assert plan["partial_target"] is None
-    assert plan["stoploss"] == 105
+    assert plan["stoploss"] == pytest.approx(104.95)
     assert not strategy.fill_plan({**plan, "stoploss": 108}, 112, 108, weekly=True)
     assert not strategy.fill_plan(plan, 114, 108, weekly=True)
-    assert strategy.fill_plan(plan, 112, 108, weekly=True)["sizing_distance"] == 7
+    assert strategy.fill_plan(plan, 112, 108, weekly=True)[
+        "sizing_distance"
+    ] == pytest.approx(7.05)
     frame.loc[1, ["close", "low", "NET_VOLUME"]] = [105, 104, -160]
     assert strategy.signal(frame, weekly=True, tick=0.05)["signal"] == "EXIT"
     frame.loc[1, "NET_VOLUME"] = -120
@@ -81,11 +85,13 @@ def test_backtest_uses_next_observed_open_and_raises_stop_after_half(mode, inter
         NET_VOLUME_SUM_5=210,
         close=112,
         low=108,
-        FIB_MONTH_S1=90,
-        FIB_MONTH_P=100,
-        FIB_MONTH_R1=110,
-        FIB_MONTH_R2=125,
-        FIB_MONTH_R3=140,
+        FIB_MONTH_S1=110,
+        FIB_MONTH_S2=105,
+        FIB_MONTH_S3=100,
+        FIB_MONTH_P=115,
+        FIB_MONTH_R1=125,
+        FIB_MONTH_R2=140,
+        FIB_MONTH_R3=155,
     )
     frame.loc[days[1], "prior_signal_close"] = 107
     frame.loc[days[1], "prior_signal_rsi"] = 58

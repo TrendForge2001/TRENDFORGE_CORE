@@ -29,6 +29,8 @@ def stock_report_router(
         quote_getter=quote_getter,
     )
 
+    router.report_service = service
+
     def load(symbol, horizon, strategy_id, refresh=False):
         try:
             return service.build(

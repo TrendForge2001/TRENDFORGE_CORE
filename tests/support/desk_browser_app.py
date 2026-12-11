@@ -61,9 +61,9 @@ def scan(symbols, *args, **kwargs):
             "volume_passed": True,
             "exit": 110,
             "final_exit": 120,
-            "stop_reference": 95,
-            "target_name": "P",
-            "final_target_name": "R1",
+            "stop_reference": 97.95,
+            "target_name": "R1",
+            "final_target_name": "R2",
             "first_target_r": 2,
             "signal_evidence": {
                 "row": dict(
@@ -78,11 +78,13 @@ def scan(symbols, *args, **kwargs):
                     VOL_SMA_20_PREV=100,
                     NET_VOLUME=160,
                     NET_VOLUME_SUM_5=210,
-                    FIB_MONTH_S1=80,
-                    FIB_MONTH_P=90,
-                    FIB_MONTH_R1=99,
-                    FIB_MONTH_R2=110,
-                    FIB_MONTH_R3=120,
+                    FIB_MONTH_S1=99,
+                    FIB_MONTH_S2=98,
+                    FIB_MONTH_S3=97,
+                    FIB_MONTH_P=105,
+                    FIB_MONTH_R1=110,
+                    FIB_MONTH_R2=120,
+                    FIB_MONTH_R3=130,
                 ),
                 "previous": {"close": 97, "RSI_WILDER_14": 58},
             },
@@ -105,6 +107,19 @@ def scan(symbols, *args, **kwargs):
             for key in list(evidence):
                 if key.startswith("FIB_MONTH_"):
                     evidence[key.replace("FIB_MONTH_", "FIB_YEAR_")] = evidence.pop(key)
+        from indicators.fibonacci_extensions import extend_levels
+
+        prefix = "FIB_YEAR_" if strategy_id == "tf_netvol_long_term" else "FIB_MONTH_"
+        levels = {
+            key.removeprefix(prefix): value
+            for key, value in row["signal_evidence"]["row"].items()
+            if key.startswith(prefix)
+        }
+        row["pivot_extensions"] = {
+            key: value
+            for key, value in extend_levels(levels).items()
+            if key in {"R4", "R5", "R6", "S4", "S5", "S6"}
+        }
     return rows
 
 

@@ -210,6 +210,11 @@ def start_validation(
 
 
 def start_if_configured(app: Any, *, technical_service: Any) -> dict[str, Any]:
+    from core.deployment_role import host_role
+
+    if host_role() == "paper":
+        _state(app).update(status="disabled_for_paper_host", reason="Use the connected research service")
+        return status(app)
     if not _enabled("TRENDFORGE_R715_VALIDATION_RUN_ON_START", False):
         state = _state(app)
         state.setdefault("status", "disabled")

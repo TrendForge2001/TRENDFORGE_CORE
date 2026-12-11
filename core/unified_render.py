@@ -102,9 +102,18 @@ def build_unified_app(core_app: Any, *, serve_workbench: bool = False) -> Starle
             from services.research_kite_session import start as start_session_sync
 
             session_sync = start_session_sync()
+            from services.stock_report_probe import start as start_report_probe
+
+            report_probe = start_report_probe(core_app)
             try:
                 yield
             finally:
+                if report_probe is not None:
+                    report_probe.cancel()
+                    from contextlib import suppress
+
+                    with suppress(asyncio.CancelledError):
+                        await report_probe
                 if session_sync is not None:
                     session_sync.cancel()
                     from contextlib import suppress

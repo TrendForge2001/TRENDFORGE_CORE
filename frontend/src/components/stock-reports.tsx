@@ -226,6 +226,7 @@ function ReportPrices({ report }: { report: StockReport }) {
       aria-label="Price and pivot references"
     >
       <h2>Price &amp; pivot references</h2>
+      <p className="muted">R4–R6 and S4–S6 are custom Fibonacci extensions at 1.272×, 1.618× and 2× the completed-period range. They are reference levels; approved trade targets remain listed separately.</p>
       {!candles.length ? (
         <p className="muted">
           No completed prices are available for this report.
@@ -691,7 +692,7 @@ function StockReportContent({ report }: { report: StockReport }) {
           </details>
           {references.length > 0 && (
             <details className="stock-details">
-              <summary>Indicator and yearly pivot references</summary>
+              <summary>Indicator and Fibonacci pivot references</summary>
               <table className="tf-facts" aria-label="Details"><tbody>
                 {references.map(([key, value]) => (
                   <tr key={key}>

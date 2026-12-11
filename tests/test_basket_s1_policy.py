@@ -6,8 +6,12 @@ from database.repositories.strategy_runtime_state_repository import (
 from services import basket_paper_handoff as handoff
 from services import basket_paper_plan as rules
 from services.ema_pivot_basket import save_batch, saved_basket
-from tests.test_basket_paper_handoff import LEVELS, NOW
+from tests.test_basket_paper_handoff import LEVELS as CURRENT_LEVELS
+from tests.test_basket_paper_handoff import NOW
 from tests.test_pc_paper_account_policy import book as book
+
+# Frozen historical S1 policy data; new Net Volume fixtures use a different S2.
+LEVELS = {**CURRENT_LEVELS, "S2": 91}
 
 
 def test_s1_targets_and_s2_stop_do_not_require_2r():

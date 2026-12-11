@@ -9,7 +9,7 @@ import { Facts } from "./ui/data-table";
 import { useWorkspace } from "./workspace-state";
 
 type Scope = { strategy_id?: string; basket_policy_version?: string; count: number; page_size: number; revision: string; candle_at: string; stale_membership: boolean };
-type Candidate = { strategy_id?: string;
+type Candidate = { strategy_id?: string; pivot_extensions?: Record<string, number>;
   target_name?: string; second_target_name?: string; final_target_name?: string; stop_reference_name?: string;
   symbol: string; name?: string; status: string; entry?: number; exit?: number; stop_reference?: number;
   second_exit?: number; final_exit?: number; ltp?: number | null; ltp_at?: string | null;
@@ -93,7 +93,7 @@ export default function StrategyBasket() {
     <header className="page-heading"><div><h1>Strategy Basket</h1><p>NIFTY 500 · Short Term and Long Term NET VOLUME</p></div></header>
     <section className="panel streak-catalog">
       <p>{strategyId === "tf_netvol_long_term" ? "EMA50 must be above EMA100, with close within 8% above EMA50." : "EMA20 must be above EMA50, with close within 8% above EMA20."} RSI-14 must be between 50 and 70 and rising or above its 5-bar average. Require bullish signed volume above 1.2× the prior 20-day average and a positive 5-day signed-volume sum.</p>
-      <p>Enter on a bounce or breakout at {strategyId === "tf_netvol_long_term" ? "yearly" : "monthly"} S1, P or R1 with at least 1.5R to the first target. Use the tighter valid slow EMA or pivot support for the protective stop and a 3.5% risk-sizing floor. Book half at the first target and the rest at the next, or exit the full position when only R3 remains. Heavy selling below the fast EMA also triggers an exit.</p>
+      <p>Enter on a bounce or breakout at {strategyId === "tf_netvol_long_term" ? "yearly" : "monthly"} S1, P or R1 with at least 1.5R to the first target. Use S2 below entry for the protective stop, falling back to S3 only when S2 is invalid. Recheck the same 1.5R minimum at the actual fill. Book half at the first target and the rest at the next, or exit the full position when only R3 remains. Heavy selling below the fast EMA also triggers an exit.</p>
       <p className="muted">Scans run in the background. You can close this page and return later. Progress is saved after every batch and recovered after a service restart. Pause takes effect after the in-flight batch.</p>
       <p>Scan and send to paper queues qualifying setups from the completed scan. Paper entries require at least ₹100, NIFTY 50 above its daily EMA50, and index RSI-14 above 48. After booking half, the remaining paper stop moves to entry + 0.30%.</p>
       <div className="paper-tabs">
@@ -112,7 +112,7 @@ export default function StrategyBasket() {
       ]} /></div>}
       {error && <p role="alert" className="negative">{error}</p>}
       {scope && <p className="muted">Results: {scope.strategy_id === "tf_netvol_long_term" ? "Long Term NET VOLUME · Yearly pivots" : "Short Term NET VOLUME · Monthly pivots"}</p>}
-      {scope && scope.basket_policy_version !== "net-volume-basket-paper-v8-monthly-yearly" && <p className="warning">Saved results use earlier pivot rules. Start a fresh scan to apply the Net Volume strategy.</p>}
+      {scope && scope.basket_policy_version !== "net-volume-basket-paper-v9-s2-s3-stops" && <p className="warning">Saved results use earlier pivot rules. Start a fresh scan to apply the Net Volume strategy.</p>}
       {scope && !running && rows.length < scope.count && <p className="warning">Partial results. {scope.count - rows.length} stocks remain unevaluated.</p>}
       {previous && previous.id !== runId && <button className="button" onClick={() => setShowPrevious(!showPrevious)}>
         {showPrevious ? "Show current scan" : "Show last completed basket"}

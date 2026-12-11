@@ -32,7 +32,7 @@ def prepare_execution(frame, *, weekly, now, strategy_id=rules.STRATEGY_ID):
 
 
 class NetVolumePivotBacktestEngine(VwmaYearlyBacktestEngine):
-    VERSION = "net-volume-pivot-backtest-v3-monthly-yearly"
+    VERSION = "net-volume-pivot-backtest-v4-s2-s3-stops"
     net_volume = True
 
     def validate(self, strategy_id, mode, interval, frames):

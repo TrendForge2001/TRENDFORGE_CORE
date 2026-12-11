@@ -19,7 +19,7 @@ from scanner.weekly_floor import STRATEGY_ID as WEEKLY_FLOOR_ID
 
 # Indicator corrections invalidate historical promotion evidence as well as
 # strategy edits. Existing paper positions retain their exit-only lineage.
-REGISTRY_VERSION = "strategy-v20-net-volume-monthly-yearly"
+REGISTRY_VERSION = "strategy-v21-net-volume-s2-s3-stops"
 
 
 @dataclass(frozen=True, slots=True)
@@ -666,7 +666,7 @@ NETVOL_STRATEGY = _s(
            "Reclaim or bounce at monthly S1, P, or R1 with at least 1.5R to the first higher resistance."),
     exit=("Exit longs on a close below EMA20 with negative signed volume exceeding 1.2x prior SMA20.",),
     targets=("Take half at the first higher monthly resistance and close the balance at the next. With only R3 above entry, use it for the whole position.",),
-    stops=("Use a protective stop one tick below the tighter valid slow EMA or monthly pivot.",),
+    stops=("Use a protective stop one tick below monthly S2 when valid; otherwise monthly S3. No EMA, P, S1 or R1 fallback. Recompute at least 1.5R to the first target before entry.",),
     risk=("Use at least 3.5% distance for risk sizing.",), paper_eligible=False,
     status="dedicated_research", notes=("Scanner supports completed daily and weekly candles.",),
 )

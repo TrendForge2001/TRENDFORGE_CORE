@@ -5476,15 +5476,19 @@ def create_app(
     from api.portfolio_backtest_router import portfolio_backtest_router
     app.include_router(portfolio_backtest_router(current_technical_trading_service))
     from api.research_kite_session_router import research_kite_session_router
-    app.include_router(research_kite_session_router())
+    app.include_router(research_kite_session_router(
+        provider_getter=lambda: current_application().providers._default_kite()
+    ))
     from api.research_reports_router import research_reports_router
     app.include_router(research_reports_router(app, current_technical_trading_service))
     from api.stock_report_router import stock_report_router
-    app.include_router(stock_report_router(
+    stock_reports = stock_report_router(
         current_technical_trading_service,
         news_getter=lambda: current_application().news_provider(),
         quote_getter=lambda: current_application().providers._default_kite(),
-    ))
+    )
+    app.state.stock_report_service = stock_reports.report_service
+    app.include_router(stock_reports)
     from api.workbench_router import workbench_router
     workbench = workbench_router(
         current_technical_trading_service,

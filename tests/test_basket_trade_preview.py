@@ -20,11 +20,13 @@ def test_preview_caps_capital_and_accounts_for_costs_without_orders(book):
         VOL_SMA_20_PREV=100,
         NET_VOLUME=160,
         NET_VOLUME_SUM_5=210,
-        FIB_MONTH_S1=90,
-        FIB_MONTH_P=100,
-        FIB_MONTH_R1=110,
-        FIB_MONTH_R2=125,
-        FIB_MONTH_R3=140,
+        FIB_MONTH_S1=110,
+        FIB_MONTH_S2=105,
+        FIB_MONTH_S3=100,
+        FIB_MONTH_P=115,
+        FIB_MONTH_R1=125,
+        FIB_MONTH_R2=140,
+        FIB_MONTH_R3=155,
     )
     row = dict(
         status="candidate",

@@ -24,7 +24,15 @@ def evidence(strategy_id):
         "NET_VOLUME_SUM_5": 210,
         **{
             f"FIB_{period}_{k}": v
-            for k, v in {"S1": 90, "P": 100, "R1": 110, "R2": 125, "R3": 140}.items()
+            for k, v in {
+                "S1": 110,
+                "S2": 105,
+                "S3": 100,
+                "P": 115,
+                "R1": 125,
+                "R2": 140,
+                "R3": 155,
+            }.items()
         },
     }
     return {
@@ -48,7 +56,7 @@ def test_same_momentum_and_risk_rules_with_variant_specific_emas_and_pivots(
     )
     assert plan["strategy_id"] == strategy_id
     assert plan["fixed_allocation"] == 50000
-    assert plan["stoploss"] == pytest.approx(109.95)
+    assert plan["stoploss"] == pytest.approx(104.95)
     assert plan["partial_target"] == 125 and plan["target2"] == 140
     data["row"]["RSI_WILDER_14"] = 75
     assert (
