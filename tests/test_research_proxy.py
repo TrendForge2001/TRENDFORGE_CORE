@@ -199,3 +199,52 @@ def test_release_probe_queues_once_and_checks_download(tmp_path, monkeypatch, ca
     assert sum(method == "POST" for method, path in calls) == 1
     assert any(path.endswith("report.csv") for _, path in calls)
     assert "status=completed" in caplog.text and key not in caplog.text
+
+
+def test_new_job_syncs_server_session_before_submission(app, monkeypatch):
+    import json
+
+    from services.research_kite_session import SESSION_PATH
+
+    monkeypatch.setenv("TRENDFORGE_RESEARCH_KITE_SESSION_SYNC", "true")
+    server_token = secrets.token_hex(16)
+    monkeypatch.setenv("KITE_API_KEY", "server-key")
+    monkeypatch.setenv("KITE_ACCESS_TOKEN", server_token)
+    requests = []
+
+    def handler(req):
+        requests.append(req)
+        if req.url.path == SESSION_PATH:
+            assert json.loads(req.content)["access_token"] == server_token
+            return httpx.Response(200, json={"authenticated": True})
+        assert server_token not in req.content.decode()
+        return httpx.Response(202, json={"batch_id": "session-ready"})
+
+    remote(monkeypatch, handler)
+    response = app.post(
+        "/api/reports/scan",
+        json={"symbols": ["SBIN"]},
+        headers={"x-trendforge-workbench": "1"},
+    )
+    assert response.status_code == 202
+    assert [req.url.path for req in requests] == [SESSION_PATH, "/reports/scan"]
+    assert server_token not in response.text
+
+
+def test_session_failure_never_queues_research_job(app, monkeypatch):
+    monkeypatch.setenv("TRENDFORGE_RESEARCH_KITE_SESSION_SYNC", "true")
+    monkeypatch.setenv("KITE_API_KEY", "server-key")
+    monkeypatch.setenv("KITE_ACCESS_TOKEN", secrets.token_hex(16))
+    requests = []
+
+    def handler(req):
+        requests.append(req)
+        return httpx.Response(503, json={"detail": "private failure"})
+
+    remote(monkeypatch, handler)
+    response = app.post(
+        "/api/reports/scan", json={}, headers={"x-trendforge-workbench": "1"}
+    )
+    assert response.status_code == 503 and "synchronized" in response.text
+    assert len(requests) == 1
+    assert "private failure" not in response.text

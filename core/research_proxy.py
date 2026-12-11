@@ -112,44 +112,56 @@ async def forward_research(scope, path, receive, send):
     # No browser cookies, local admin key, Origin, or Authorization are forwarded.
     headers = {ADMIN_API_KEY_HEADER: key, "Content-Type": "application/json"}
     try:
-        async with (
-            httpx.AsyncClient(
-                timeout=httpx.Timeout(30, connect=5),
-                follow_redirects=False,
-                trust_env=False,
-            ) as client,
-            client.stream(
+        from services.research_kite_session import (
+            ResearchSessionUnavailable,
+            sync_enabled,
+            sync_session,
+        )
+
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(30, connect=5),
+            follow_redirects=False,
+            trust_env=False,
+        ) as client:
+            needs_session = scope["method"] == "POST" and not path.endswith("/cancel")
+            needs_session |= path.startswith("/workbench/streak-scan/")
+            if needs_session and sync_enabled():
+                await sync_session(client, origin, key)
+            async with client.stream(
                 scope["method"],
                 origin + path,
                 params=query.decode(),
                 content=bytes(body),
                 headers=headers,
-            ) as upstream,
-        ):
-            if (
-                upstream.status_code == 404
-                and scope["method"] == "GET"
-                and path.startswith("/reports/batches/")
-            ):
-                return False  # Previously saved local report link.
-            if upstream.status_code in {301, 302, 303, 307, 308, 401, 403}:
-                await JSONResponse(
-                    {"detail": "Research service connection needs attention"},
-                    status_code=503,
-                )(scope, receive, send)
-                return True
-            allowed = {
-                name: value
-                for name, value in upstream.headers.items()
-                if name.lower()
-                in {"content-type", "content-disposition", "retry-after"}
-            }
-            allowed["Cache-Control"] = "private, no-store"
-            await StreamingResponse(
-                upstream.aiter_bytes(),
-                status_code=upstream.status_code,
-                headers=allowed,
-            )(scope, receive, tracked_send)
+            ) as upstream:
+                if (
+                    upstream.status_code == 404
+                    and scope["method"] == "GET"
+                    and path.startswith("/reports/batches/")
+                ):
+                    return False  # Previously saved local report link.
+                if upstream.status_code in {301, 302, 303, 307, 308, 401, 403}:
+                    await JSONResponse(
+                        {"detail": "Research service connection needs attention"},
+                        status_code=503,
+                    )(scope, receive, send)
+                    return True
+                allowed = {
+                    name: value
+                    for name, value in upstream.headers.items()
+                    if name.lower()
+                    in {"content-type", "content-disposition", "retry-after"}
+                }
+                allowed["Cache-Control"] = "private, no-store"
+                await StreamingResponse(
+                    upstream.aiter_bytes(),
+                    status_code=upstream.status_code,
+                    headers=allowed,
+                )(scope, receive, tracked_send)
+    except ResearchSessionUnavailable as error:
+        await JSONResponse({"detail": str(error)}, status_code=503)(
+            scope, receive, send
+        )
     except (httpx.HTTPError, OSError):
         if started:
             raise RuntimeError("Research response was interrupted") from None

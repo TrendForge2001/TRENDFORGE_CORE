@@ -76,7 +76,8 @@ jobs:
       - name: Lint and format scoped release code
         run: |
           quality_paths=(
-            core/research_proxy.py tests/test_research_proxy.py services/research_connection_probe.py
+            core/research_proxy.py tests/test_research_proxy.py
+            services/research_kite_session.py api/research_kite_session_router.py tests/test_research_kite_session.py services/research_connection_probe.py
             services/remote_paper_validation.py tests/test_remote_paper_validation.py
             tests/test_basket_s1_policy.py
             tests/test_basket_open_bands.py

@@ -53,11 +53,15 @@ async def run(identifier):
                 await asyncio.sleep(1)
             if not ready or not await asyncio.to_thread(claim, identifier):
                 return
+            from services.research_kite_session import sync_enabled, sync_session
+
+            if sync_enabled():
+                await sync_session(client, origin, key)
             payload = dict(
                 symbols=["SBIN"],
-                strategy_id="tf_swing_ema20_50_rsi_volume",
+                strategy_id="tf_netvol_ema_rsi_pivot",
                 horizon="short_term",
-                stock_list="NIFTY 100",
+                stock_list="NIFTY 500",
                 period="2y",
             )
             response = await client.post(origin + "/reports/backtest", json=payload)

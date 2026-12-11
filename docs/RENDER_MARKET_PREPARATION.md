@@ -71,3 +71,19 @@ recovery. These checks do not establish fresh in-session quotes, completion of
 the owner's full current-catalog validation, or successful real-market paper
 fills. Current daily Kite authentication and all existing readiness gates must
 pass before entries. Never bypass a gate to show an active status.
+
+## Daily Kite session for the separate research host
+
+Update the Kite access token on the paper web service, using the same API key
+as the research service. On Render, the paper host validates and synchronizes
+that session to the private research host at startup and before new Workbench
+research jobs. Existing report downloads and job cancellation need no token.
+A failed handoff blocks submission and asks the owner to reconnect Kite; it
+does not create a doomed batch or silently fall back to another data source.
+
+The protected research-only endpoint validates the session with Kite before
+updating the in-memory provider and the environment inherited by isolated
+workers. Tokens are not stored in batch requests, reports, or browser responses.
+The API secret and all execution permissions remain unchanged. A research-host
+restart clears the in-memory rotation; the next submission synchronizes it again.
+Already failed batches stay in history; submit a fresh scan after reconnecting.

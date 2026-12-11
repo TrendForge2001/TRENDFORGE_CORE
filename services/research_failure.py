@@ -106,8 +106,8 @@ def failure_message(code):
             "is incomplete."
         ),
         "research_kite_authentication_failed": (
-            "Kite session verification failed. Check Live Kite Session for the "
-            "authentication or network reason, then retry this backtest."
+            "Research Kite session verification failed. Reconnect Kite on the "
+            "paper workspace, then retry the scan or backtest."
         ),
         "research_history_unavailable": (
             "No usable stock history was returned. Check Kite history access "

@@ -5475,6 +5475,8 @@ def create_app(
     attach_mobile_auth_routes(app)
     from api.portfolio_backtest_router import portfolio_backtest_router
     app.include_router(portfolio_backtest_router(current_technical_trading_service))
+    from api.research_kite_session_router import research_kite_session_router
+    app.include_router(research_kite_session_router())
     from api.research_reports_router import research_reports_router
     app.include_router(research_reports_router(app, current_technical_trading_service))
     from api.stock_report_router import stock_report_router
