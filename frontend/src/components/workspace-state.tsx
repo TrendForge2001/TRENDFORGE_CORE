@@ -115,6 +115,7 @@ type WorkspaceState = {
   setUniverse: (value: Universe) => void;
   catalog: Catalog;
   catalogError: string;
+  refreshCatalog: (signal?: AbortSignal) => Promise<void>;
   summaries: BatchSummary[];
   busy: boolean;
   historyError: string;
@@ -229,6 +230,24 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     strategies: [],
   });
   const [catalogError, setCatalogError] = useState("");
+  const refreshCatalog = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const next = await read<Catalog>("workbench/catalog", { signal });
+      if (signal?.aborted) return;
+      setCatalog(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
+      setCatalogError("");
+    } catch (failure) {
+      if (!signal?.aborted) setCatalogError(failure instanceof Error ? failure.message : "Strategy catalog unavailable.");
+    }
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    const refresh = () => { if (document.visibilityState === "visible") void refreshCatalog(controller.signal); };
+    const interval = setInterval(refresh, 60_000);
+    window.addEventListener("focus", refresh);
+    return () => { controller.abort(); clearInterval(interval); window.removeEventListener("focus", refresh); };
+  }, [refreshCatalog]);
+
   const [universe, updateUniverse] = useState<Universe>("NIFTY 500");
   const setUniverse = (value: Universe) => {
     updateUniverse(value);
@@ -394,6 +413,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setUniverse,
         catalog,
         catalogError,
+        refreshCatalog,
         summaries: history,
         busy,
         historyError,

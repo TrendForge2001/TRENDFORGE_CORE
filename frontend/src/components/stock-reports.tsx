@@ -2,6 +2,7 @@
 
 import { netVolume } from "@/lib/net-volume";
 import Link from "next/link";
+import { reportStrategies, reportStrategy } from "@/lib/stock-report-strategies";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
@@ -795,7 +796,7 @@ function StockReportContent({ report }: { report: StockReport }) {
 }
 
 export default function StockReports({ fundamentals = false }: { fundamentals?: boolean }) {
-  const { catalog, catalogError, read, universe } = useWorkspace();
+  const { catalog, catalogError, refreshCatalog, read, universe } = useWorkspace();
   const query = useSearchParams();
   const linkedSymbol = query.get("symbol")?.trim().toUpperCase() ?? "";
   const linkedHorizon =
@@ -812,27 +813,20 @@ export default function StockReports({ fundamentals = false }: { fundamentals?: 
   const [memberError, setMemberError] = useState("");
   const [loadingMembers, setLoadingMembers] = useState(false);
   const controller = useRef<AbortController>(null);
-  const strategies = catalog.strategies.filter(
-    (item) => item.scanner && item.horizons.includes(scope.horizon),
-  );
-  const selected =
-    strategies.find((item) => item.strategy_id === scope.strategy)
-      ?.strategy_id ??
-    catalog.stock_report_defaults?.[scope.horizon] ??
-    strategies[0]?.strategy_id ??
-    "";
+  const strategies = reportStrategies(catalog, scope.horizon);
+  const selected = reportStrategy(catalog, scope.horizon, scope.strategy);
+  const appliedLink = useRef("");
+  const latestCatalog = useRef(catalog);
+  latestCatalog.current = catalog;
+  const catalogReady = Boolean(catalog.stock_report_defaults);
 
   useEffect(() => {
     if (!linkedSymbol) return;
-    if (!catalog.stock_report_defaults) return;
-    const strategy = catalog.strategies.some(
-      (item) =>
-        item.scanner &&
-        item.strategy_id === linkedStrategy &&
-        item.horizons.includes(linkedHorizon),
-    )
-      ? linkedStrategy
-      : "";
+    if (!catalogReady) return;
+    const linkKey = JSON.stringify([linkedSymbol, linkedHorizon, linkedStrategy]);
+    if (appliedLink.current === linkKey) return;
+    appliedLink.current = linkKey;
+    const strategy = reportStrategy(latestCatalog.current, linkedHorizon, linkedStrategy);
     const initial: ReportScope = {
       symbol: linkedSymbol,
       horizon: linkedHorizon,
@@ -861,7 +855,7 @@ export default function StockReports({ fundamentals = false }: { fundamentals?: 
         if (!request.signal.aborted) setLoading(false);
       });
     return () => request.abort();
-  }, [linkedSymbol, linkedHorizon, linkedStrategy, catalog, read]);
+  }, [linkedSymbol, linkedHorizon, linkedStrategy, catalogReady, read]);
   useEffect(() => () => controller.current?.abort(), []);
 
   function changeScope(next: ReportScope) {
@@ -959,14 +953,13 @@ export default function StockReports({ fundamentals = false }: { fundamentals?: 
           <label>
             Report horizon
             <select
+              aria-label="Report horizon"
               value={scope.horizon}
-              onChange={(event) =>
-                changeScope({
-                  ...scope,
-                  horizon: event.target.value as StockReportHorizon,
-                  strategy: "",
-                })
-              }
+              onChange={(event) => {
+                const horizon = event.target.value as StockReportHorizon;
+                changeScope({ ...scope, horizon, strategy: reportStrategy(catalog, horizon) });
+                void refreshCatalog();
+              }}
             >
               <option value="short_term">Short Term</option>
               <option value="long_term">Long Term</option>
@@ -975,12 +968,14 @@ export default function StockReports({ fundamentals = false }: { fundamentals?: 
           <label>
             Report strategy
             <select
+              key={scope.horizon}
+              aria-label="Report strategy"
               value={selected}
               onChange={(event) =>
                 changeScope({ ...scope, strategy: event.target.value })
               }
             >
-              {!strategies.length && <option value="">Default strategy</option>}
+              {!strategies.length && <option value="">Refreshing strategy choices…</option>}
               {strategies.map((item) => (
                 <option key={item.strategy_id} value={item.strategy_id}>
                   {item.name}
@@ -988,7 +983,7 @@ export default function StockReports({ fundamentals = false }: { fundamentals?: 
               ))}
             </select>
           </label>
-          <button type="submit" className="button primary" disabled={loading}>
+          <button type="submit" className="button primary" disabled={loading || !selected}>
             <Search size={15} />
             {loading ? "Preparing…" : "Generate stock report"}
           </button>

@@ -225,9 +225,12 @@ def render_stock_report_workspace(client, *, key="stock_report"):
         ),
         0,
     )
+    strategy_key = key + "_strategy_" + horizon
+    if st.session_state.get(strategy_key) not in choices:
+        st.session_state.pop(strategy_key, None)
     with st.expander("Report strategy & methodology"):
         choice = st.selectbox(
-            "Report strategy", labels, index=default, key=key + "_strategy_" + horizon
+            "Report strategy", labels, index=default, key=strategy_key
         )
         st.caption(
             "Uses your approved strategy and actual insti"
