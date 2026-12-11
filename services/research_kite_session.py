@@ -66,9 +66,9 @@ def accept_session(payload, *, client_factory=None, provider_getter=None):
         if api_key != settings.KITE_API_KEY:
             raise ResearchSessionUnavailable("Research Kite API key does not match")
         if client_factory is None:
-            from providers.kite_rest_client import KiteConnect
+            from providers.kite_rest_client import KiteRESTClient
 
-            client_factory = KiteConnect
+            client_factory = KiteRESTClient
         # No orders: this is only a broker profile authentication request.
         try:
             client_factory(api_key=api_key, access_token=token).profile()

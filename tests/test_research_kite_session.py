@@ -112,3 +112,19 @@ def test_internal_success_never_returns_credentials(monkeypatch, credentials):
         response.status_code == 200 and response.headers["cache-control"] == "no-store"
     )
     assert credentials["access_token"] not in response.text
+
+
+def test_default_rest_client_path_authenticates_before_rotation(
+    monkeypatch, credentials
+):
+    from providers import kite_rest_client
+
+    provider = SimpleNamespace(access_token="old-session", set_access_token=Mock())
+    client = SimpleNamespace(profile=Mock(return_value={"user_id": "private"}))
+    factory = Mock(return_value=client)
+    monkeypatch.setattr(kite_rest_client, "KiteRESTClient", factory)
+    assert session.accept_session(credentials, provider_getter=lambda: provider)[
+        "authenticated"
+    ]
+    factory.assert_called_once_with(**credentials)
+    client.profile.assert_called_once_with()
