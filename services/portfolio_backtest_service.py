@@ -51,6 +51,7 @@ class PortfolioBacktestService:
         max_positions=None,
         move_stop_after_partial=None,
     ) -> dict:
+        from scanner import expansion_setups as expansion
         from scanner.annual_exit_policy import AFFECTED
         from scanner.approved_strategies import (
             KEYS,
@@ -60,7 +61,6 @@ class PortfolioBacktestService:
         from scanner.approved_strategies import (
             VERSION as APPROVED_VERSION,
         )
-        from scanner import expansion_setups as expansion
         from scanner.gemini_policy import SWING as GEMINI_SWING
         from scanner.netvol_ema_rsi_pivot import STRATEGY_ID as NETVOL_ID
         from scanner.netvol_ema_rsi_pivot import STRATEGY_IDS as NETVOL_IDS
@@ -70,6 +70,7 @@ class PortfolioBacktestService:
 
         net_volume = strategy_id in NETVOL_IDS
         expansion_research = strategy_id in expansion.SETUPS
+        fixed_budget_research = net_volume or expansion_research
         approved = active(strategy_id)
         overrides = {
             key: value
@@ -160,7 +161,11 @@ class PortfolioBacktestService:
         from backtest.disk_indicator_rows import DiskIndicatorRows
 
         scratch = os.getenv("TRENDFORGE_RESEARCH_SCRATCH_DIR")
-        replay = DiskIndicatorRows(scratch) if approved and scratch else None
+        replay = (
+            DiskIndicatorRows(scratch)
+            if (approved or fixed_budget_research) and scratch
+            else None
+        )
         fetch_size = 1 if replay else SCAN_BATCH_SIZE
         enriched = {}
         observed_rows = 0
@@ -232,7 +237,14 @@ class PortfolioBacktestService:
 
                         frame = expansion.prepare(completed, strategy_id)
                         frame = frame.loc[frame.index >= cutoff(local_now(now), period)]
-                        required = {"open", "high", "low", "close", "volume", *expansion.SETUPS[strategy_id][1]}
+                        required = {
+                            "open",
+                            "high",
+                            "low",
+                            "close",
+                            "volume",
+                            *expansion.SETUPS[strategy_id][1],
+                        }
                     elif vwma_yearly:
                         from scanner.vwma_yearly import prepare_daily
                         from scanner.weekly_floor import local_now
@@ -374,6 +386,11 @@ class PortfolioBacktestService:
                 progress=simulation_progress,
                 **({"disk_rows": replay} if replay else {}),
                 **(
+                    {"allocation_per_trade": 50_000.0, "max_positions": 2}
+                    if fixed_budget_research
+                    else {}
+                ),
+                **(
                     {
                         "horizon": report_horizon,
                         "evaluation_start": execution_cutoff,
@@ -426,11 +443,36 @@ class PortfolioBacktestService:
             },
         }
         if expansion_research:
-            result["engine"] = {"name": "ExpansionBacktestEngine", "version": engine.VERSION}
+            result["engine"] = {
+                "name": "ExpansionBacktestEngine",
+                "version": engine.VERSION,
+            }
             result["parameters"].update(
-                strategy_version=engine.VERSION, risk_fraction=0.005, stop_is_resting_order=True, partial_exits=False,
+                strategy_version=engine.VERSION,
+                risk_fraction=0.005,
+                stop_is_resting_order=True,
+                partial_exits=False,
                 entry_fill="next_observed_session_open_plus_slippage",
                 same_bar_priority="stop_before_target",
+            )
+        if fixed_budget_research:
+            from scanner.strategy_registry import REGISTRY_VERSION
+
+            result["registry_version"] = REGISTRY_VERSION
+            result["parameters"].update(
+                initial_capital=metrics["initial_capital"],
+                deployment_limit=metrics["initial_capital"],
+                max_positions=2,
+                allocation="fixed_notional_integer_shares_including_entry_fees",
+                allocation_per_trade=50_000.0,
+                risk_fraction=None,
+                account_scope="one_shared_account",
+                paper_parity=(
+                    "sizing_and_strategy_rules_only_not_live_admission"
+                    if net_volume
+                    else "research_only_no_paper_admission"
+                ),
+                ranking="completed_signal_score_desc_symbol_asc",
             )
         if net_volume:
             result["engine"] = {
@@ -443,8 +485,6 @@ class PortfolioBacktestService:
                 entry_fill="next_observed_session_open_plus_slippage",
                 stop_is_resting_order=True,
                 same_bar_priority="stop_before_partial_and_final_targets",
-                risk_fraction=0.005,
-                sizing_distance_floor=0.035,
             )
         if not shared_annual and strategy_id in EMA_PIVOT_SETUPS:
             from backtest.ema_pivot_engine import EmaPivotBacktestEngine
@@ -615,7 +655,7 @@ class PortfolioBacktestService:
             kind="backtest",
             horizon=report_horizon,
             stock_list=report_stock_list,
-            historical=bool(overrides),
+            historical=bool(overrides) or fixed_budget_research,
         )
         service.repository.save(
             {

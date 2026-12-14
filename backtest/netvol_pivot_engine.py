@@ -32,7 +32,7 @@ def prepare_execution(frame, *, weekly, now, strategy_id=rules.STRATEGY_ID):
 
 
 class NetVolumePivotBacktestEngine(VwmaYearlyBacktestEngine):
-    VERSION = "net-volume-pivot-backtest-v4-s2-s3-stops"
+    VERSION = "net-volume-pivot-backtest-v5-shared-fixed-allocation"
     net_volume = True
     resting_stop = True
 

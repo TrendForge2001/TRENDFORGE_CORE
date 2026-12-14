@@ -134,7 +134,10 @@ def test_completed_week_is_projected_onto_last_observed_day_only():
 
 
 @pytest.mark.parametrize("strategy_id", sorted(strategy.STRATEGY_IDS))
-def test_positional_service_persists_backtest_and_excel(tmp_path, strategy_id):
+def test_positional_service_persists_backtest_and_excel(
+    tmp_path, strategy_id, monkeypatch
+):
+    monkeypatch.setenv("TRENDFORGE_RESEARCH_SCRATCH_DIR", str(tmp_path))
     from core.database import initialize_database
     from database.repositories.backtest_results import (
         BacktestResultsRepository,
@@ -167,6 +170,10 @@ def test_positional_service_persists_backtest_and_excel(tmp_path, strategy_id):
         )
         assert result["interval"] == "1wk"
         assert result["parameters"]["execution_interval"] == "1d"
+        assert result["parameters"]["max_positions"] == 2
+        assert result["parameters"]["allocation_per_trade"] == 50000
+        assert result["parameters"]["risk_fraction"] is None
+        assert list(tmp_path.glob("indicators-*.gz"))
         assert result["report"]["xlsx_base64"]
         assert repository.by_run_id(result["run_id"])["timeframe"] == "1wk"
     finally:

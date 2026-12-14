@@ -83,6 +83,14 @@ def build_report(result, *, kind, horizon=None, stock_list=None, historical=Fals
                 else "unverified_legacy_stop",
                 partial_target=position.get("partial_target"),
                 gross_pnl=row["net_pnl"] + row["transaction_costs"],
+                signal_indicators=position.get("indicators"),
+                signal_checks=position.get("technical_evidence"),
+                initial_stop_derivation=position.get("initial_stop_derivation"),
+                final_target=position.get("target"),
+                next_target=position.get("second_target"),
+                pivot_levels=position.get("pivot_levels"),
+                allocation_budget=position.get("allocation_budget"),
+                planned_initial_risk=position.get("planned_initial_risk"),
             )
         columns = list(frame.columns) + [
             "entry_signal_at",
@@ -90,6 +98,14 @@ def build_report(result, *, kind, horizon=None, stock_list=None, historical=Fals
             "initial_stop_basis",
             "partial_target",
             "gross_pnl",
+            "signal_indicators",
+            "signal_checks",
+            "initial_stop_derivation",
+            "final_target",
+            "next_target",
+            "pivot_levels",
+            "allocation_budget",
+            "planned_initial_risk",
         ]
         report_type = "historical_backtest_exit_fills"
     else:
@@ -160,14 +176,25 @@ def build_report(result, *, kind, horizon=None, stock_list=None, historical=Fals
     extra_tables = {}
     if kind == "backtest":
         report["equity_curve"] = [
-            {"date": point["date"], "equity": point["equity"]}
-            for point in result.get("equity_curve", [])
+            dict(point) for point in result.get("equity_curve", [])
         ]
         report["trade_interval"] = result.get("interval")
+        for key in ("allocations", "rejection_counts", "rejection_samples"):
+            report[key] = result.get(key, {} if key == "rejection_counts" else [])
+        report["validation_limits"] = {
+            "benchmark": "recorded" if result.get("benchmark") else "not_recorded",
+            "point_in_time_membership": "not_verified",
+            "rejections": "counts_complete_samples_bounded_by_engine",
+            "gross_fill_pnl": "after_slippage_before_transaction_costs",
+            "registry_version": "catalog_version_not_executed_strategy_identity",
+        }
+        from services.backtest_diagnostics import diagnostic_tables
+
+        extra_tables.update(diagnostic_tables(report))
     if result.get("comparisons"):
         from services.weekly_comparison_report import comparison_tables
 
-        extra_tables = comparison_tables(result)
+        extra_tables.update(comparison_tables(result))
         for key in (
             "comparisons",
             "comparison_results",

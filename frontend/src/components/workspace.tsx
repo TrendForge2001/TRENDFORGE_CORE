@@ -142,6 +142,7 @@ function Launcher({
     !!strategy?.policy_overrides &&
     (chosen === "medium_term" || chosen === "long_term");
   const fixedCosts = !!strategy && strategy.strategy_id.includes("weekly");
+  const fixedResearchAccount = ["tf_netvol_ema_rsi_pivot", "tf_netvol_long_term", "tf_adx_trend_pullback", "tf_macd_momentum_turn", "tf_donchian_breakout", "tf_pivot_reversal"].includes(strategy?.strategy_id ?? "");
   const peers = options.filter(
     (entry) =>
       entry.horizons.includes(chosen) && !entry.strategy_id.includes("weekly"),
@@ -227,6 +228,7 @@ function Launcher({
         <label>
           Strategy
           <select
+            aria-label="Strategy"
             required
             value={strategy?.strategy_id ?? ""}
             onChange={(event) => {
@@ -323,6 +325,7 @@ function Launcher({
             <div className="form-grid">
               {(Object.keys(defaults) as (keyof typeof defaults)[]).map(
                 (key) => {
+                  if (fixedResearchAccount && key === "risk_percent") return null;
                   const fixed =
                     key === "cost_bps" || key === "slippage_bps"
                       ? fixedCosts
@@ -336,7 +339,7 @@ function Launcher({
                         min={bounds[key][0]}
                         max={bounds[key][1]}
                         step={bounds[key][2]}
-                        value={fixed ? defaults[key] : values[key]}
+                        value={fixedResearchAccount && key === "max_positions" ? 2 : fixed ? defaults[key] : values[key]}
                         onChange={(event) =>
                           setValues((old) => ({
                             ...old,
@@ -349,7 +352,10 @@ function Launcher({
                 },
               )}
             </div>
-            {!strategy?.policy_overrides && (
+            {fixedResearchAccount && (
+              <p className="subtle">One shared ₹1,00,000 account across the selected stocks. Up to two positions of ₹50,000 each, including entry fees, rounded down to whole shares. This aligns sizing and strategy rules; live paper admission checks are separate.</p>
+            )}
+            {!strategy?.policy_overrides && !fixedResearchAccount && (
               <p className="subtle">
                 This engine uses its recorded account policy.
               </p>

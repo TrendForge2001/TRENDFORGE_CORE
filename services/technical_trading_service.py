@@ -657,7 +657,9 @@ class TechnicalTradingService:
                         strategy_id=strategy_id,
                     )
                     if is_netvol
-                    else expansion.evaluate(frame.iloc[-2], frame.iloc[-1], strategy_id, tick_size)
+                    else expansion.evaluate(
+                        frame.iloc[-2], frame.iloc[-1], strategy_id, tick_size
+                    )
                     if is_expansion
                     else latest_signal(frame, profile)
                     if strategy_id is None
@@ -864,7 +866,13 @@ class TechnicalTradingService:
         from scanner.approved_strategies import VERSION as APPROVED_VERSION
         from scanner.strategy_registry import REGISTRY_VERSION
 
-        policy_version = expansion.VERSION if is_expansion else APPROVED_VERSION if approved else None
+        policy_version = (
+            expansion.VERSION
+            if is_expansion
+            else APPROVED_VERSION
+            if approved
+            else None
+        )
         for item in results:
             item["exit_policy_version"] = policy_version
             item["registry_version"] = REGISTRY_VERSION
@@ -921,10 +929,9 @@ class TechnicalTradingService:
         short_borrow_available: bool = False,
     ) -> dict[str, Any]:
         from scanner.annual_exit_policy import AFFECTED
+        from scanner.expansion_setups import SETUPS
         from scanner.vwma_yearly import STRATEGY_ID as VWMA_YEARLY_ID
         from scanner.weekly_floor import STRATEGY_ID as WEEKLY_FLOOR_ID
-
-        from scanner.expansion_setups import SETUPS
 
         if strategy_id in AFFECTED | {WEEKLY_FLOOR_ID, VWMA_YEARLY_ID} | SETUPS.keys():
             from services.portfolio_backtest_service import PortfolioBacktestService

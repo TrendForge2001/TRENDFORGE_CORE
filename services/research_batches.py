@@ -154,6 +154,12 @@ class ResearchBatchManager:
 
         shared_weekly = kind == "backtest" and request["strategy_id"] == WEEKLY_ID
         weekly_research = request["strategy_id"] == WEEKLY_ID
+        from scanner.expansion_setups import SETUPS as RESEARCH_SETUPS
+        from scanner.netvol_ema_rsi_pivot import STRATEGY_IDS as NETVOL_IDS
+
+        shared_native_research = kind == "backtest" and all(
+            key in (NETVOL_IDS | RESEARCH_SETUPS.keys()) for key in ids
+        )
         shared_daily = (
             kind == "backtest"
             and len(ids) == 1
@@ -163,7 +169,16 @@ class ResearchBatchManager:
             and active(ids[0])
             and on_render()
         )
-        if shared_daily:
+        if shared_native_research:
+            settings = {**settings, "streamed_shared_account": True}
+            parts = [
+                {
+                    "symbols": symbols,
+                    "settings": {**strategy, "streamed_shared_account": True},
+                }
+                for strategy in strategies
+            ]
+        elif shared_daily:
             parts = [{"symbols": symbols, "settings": settings}]
         elif weekly_research:
             if ids != [WEEKLY_ID]:
@@ -180,14 +195,18 @@ class ResearchBatchManager:
         request = {**request, "symbols": symbols, "settings": settings}
         if shared_weekly:
             request["weekly_comparison"] = True
-        if shared_weekly or shared_daily:
-            request["account_scope"] = "one_shared_account"
+        if shared_weekly or shared_daily or shared_native_research:
+            request["account_scope"] = (
+                "one_shared_account"
+                if len(parts) == 1
+                else "independent_strategy_accounts"
+            )
         if len(parts) > 1:
             request["partitions"] = parts
         elif on_render():
             request["max_candle_rows"] = (
                 CLOUD_STREAMED_CANDLE_ROWS
-                if shared_weekly
+                if shared_weekly or shared_native_research
                 else CLOUD_MAX_CANDLE_ROWS
                 if shared_daily
                 else CLOUD_BATCH_CANDLE_ROWS
@@ -275,7 +294,22 @@ class ResearchBatchManager:
                 "strategy_id": part["settings"]["strategy_id"],
                 "parent_batch_id": batch_id,
                 "partition_scope": "independent_portfolios",
-                **({"max_candle_rows": CLOUD_BATCH_CANDLE_ROWS} if on_render() else {}),
+                **(
+                    {
+                        "max_candle_rows": (
+                            CLOUD_STREAMED_CANDLE_ROWS
+                            if part["settings"].get("streamed_shared_account")
+                            else CLOUD_BATCH_CANDLE_ROWS
+                        ),
+                        "account_scope": (
+                            "one_shared_account"
+                            if part["settings"].get("streamed_shared_account")
+                            else "independent_portfolios"
+                        ),
+                    }
+                    if on_render()
+                    else {}
+                ),
             }
             self.repository.progress(batch_id, "partitions", index, len(parts))
             self.repository.create(child_id, kind, child_request)

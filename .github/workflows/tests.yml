@@ -93,6 +93,8 @@ jobs:
             services/runtime_scanner.py services/runtime_pressure.py services/manual_kite_orders.py
             scripts/check_deploy_window.py tests/test_reaudit_runtime.py tests/test_reaudit_manual_safety.py
             services/workbench_export.py tests/test_trade_level_proportions.py
+            services/backtest_diagnostics.py tests/test_backtest_review_changes.py
+            backtest/vwma_yearly_engine.py backtest/expansion_engine.py tests/test_netvol_ema_rsi_pivot.py
             services/strategy_provenance.py services/paper_trade_audit.py
             services/evaluation_diagnostics.py webapp/evidence_panel.py
             tests/test_professional_evidence.py

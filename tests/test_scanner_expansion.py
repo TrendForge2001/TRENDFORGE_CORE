@@ -149,5 +149,8 @@ def test_expansion_runs_through_scanner_and_backtest_export(tmp_path):
         assert result["engine"]["name"] == "ExpansionBacktestEngine"
         assert result["report"]["xlsx_base64"]
         assert result["metrics"]["total_trades"] == 0
+        assert result["parameters"]["max_positions"] == 2
+        assert result["parameters"]["allocation_per_trade"] == 50000
+        assert result["parameters"]["risk_fraction"] is None
     finally:
         repository.close()

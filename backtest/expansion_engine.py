@@ -5,7 +5,8 @@ from scanner import expansion_setups as setups
 
 
 class ExpansionBacktestEngine(VwmaYearlyBacktestEngine):
-    VERSION = setups.VERSION
+    VERSION = "scanner-expansion-daily-v2-shared-fixed-account"
+    fixed_allocation_supported = True
     resting_stop = True
     final_target_reason = "STRATEGY_TARGET"
 
@@ -18,6 +19,15 @@ class ExpansionBacktestEngine(VwmaYearlyBacktestEngine):
 
     def evaluate_pair(self, previous, row, context, strategy_id):
         return setups.evaluate(previous, row, strategy_id, context.tick_size)
+
+    def stop_derivation(self, strategy_id):
+        return (
+            "higher_valid_EMA50_or_fill_minus_1_5_ATR"
+            if strategy_id == setups.ADX
+            else "signal_candle_low"
+            if strategy_id == setups.PIVOT
+            else "prior_20_session_low_excluding_signal_candle"
+        )
 
     def fill_plan(self, strategy_id, candidate, tick, fill, context):
         return setups.plan(candidate["signal_row"], strategy_id, fill, tick)

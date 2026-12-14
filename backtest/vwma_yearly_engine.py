@@ -27,6 +27,7 @@ from scanner.vwma_yearly import (
 class VwmaYearlyBacktestEngine:
     VERSION = VERSION
     net_volume = False
+    fixed_allocation_supported = False
     resting_stop = False
     final_target_reason = "R3_FINAL_TARGET"
 
@@ -35,7 +36,9 @@ class VwmaYearlyBacktestEngine:
 
     def validate(self, strategy_id, mode, interval, frames):
         if strategy_id != STRATEGY_ID or mode != "swing" or interval != "1d":
-            raise ValueError("The VWMA yearly strategy requires completed daily swing candles")
+            raise ValueError(
+                "The VWMA yearly strategy requires completed daily swing candles"
+            )
 
     def indicator_keys(self, strategy_id):
         return INDICATORS
@@ -52,6 +55,13 @@ class VwmaYearlyBacktestEngine:
     def evaluate_pair(self, previous, row, context, strategy_id):
         return evaluate(previous, row, context, strategy_id)
 
+    def stop_derivation(self, strategy_id):
+        return (
+            "S2_preferred_S3_fallback_one_tick_below_support"
+            if self.net_volume
+            else "conditional_second_support_reference"
+        )
+
     def run(
         self,
         frames,
@@ -66,6 +76,9 @@ class VwmaYearlyBacktestEngine:
         short_borrow_available=False,
         initial_capital=100_000.0,
         progress=None,
+        disk_rows=None,
+        max_positions=MAX_POSITIONS,
+        allocation_per_trade=None,
     ):
         from backtest.portfolio_engine import SharedPortfolioEngine
         from scanner.multi_strategy_engine import EvaluationContext, MultiStrategyEngine
@@ -84,6 +97,18 @@ class VwmaYearlyBacktestEngine:
             raise ValueError("Costs and slippage must be between 0 and 1000 bps")
         if tick is None or not 0 < tick <= 100 or capital is None or capital < 1000:
             raise ValueError("Invalid daily research capital or tick size")
+        if type(max_positions) is not int or not 1 <= max_positions <= MAX_POSITIONS:
+            raise ValueError("Choose one to three concurrent positions")
+        if allocation_per_trade is not None:
+            allocation_per_trade = number(allocation_per_trade)
+            if (
+                not (self.net_volume or self.fixed_allocation_supported)
+                or allocation_per_trade is None
+                or allocation_per_trade <= 0
+            ):
+                raise ValueError(
+                    "Fixed allocation requires a supported engine and positive budget"
+                )
         frames = SharedPortfolioEngine.align(frames)
         index = next(iter(frames.values())).index
         rate, slip = costs / 10000, slippage / 10000
@@ -93,10 +118,19 @@ class VwmaYearlyBacktestEngine:
         rejection_counts = {}
         total_costs, total_slip = 0.0, 0.0
         peak_positions, peak_deployed, minimum_cash = 0, 0.0, capital
-        context = EvaluationContext(mode=mode, interval=interval, tick_size=tick, liquidity_confirmation=liquidity_confirmation)
+        context = EvaluationContext(
+            mode=mode,
+            interval=interval,
+            tick_size=tick,
+            liquidity_confirmation=liquidity_confirmation,
+        )
         iterators = {
-            symbol: indicator_rows(
-                frame, ("open", "high", "low", "close", "volume", *keys)
+            symbol: (
+                disk_rows.rows(symbol, index)
+                if disk_rows
+                else indicator_rows(
+                    frame, ("open", "high", "low", "close", "volume", *keys)
+                )
             )
             for symbol, frame in frames.items()
         }
@@ -196,9 +230,16 @@ class VwmaYearlyBacktestEngine:
             # Orders based on already completed data precede today's intrabar
             # targets. Current-session RSI must never be used for an open fill.
             for symbol in list(positions):
-                if self.resting_stop and rows[symbol]["open"] <= positions[symbol]["stoploss"]:
+                if (
+                    self.resting_stop
+                    and rows[symbol]["open"] <= positions[symbol]["stoploss"]
+                ):
                     close_position(symbol, rows[symbol]["open"], stamp, "STOPLOSS")
-                elif not self.resting_stop and opening_gap_exit(previous[symbol], rows[symbol], vwma_confirmation=strategy_id == STRATEGY_ID):
+                elif not self.resting_stop and opening_gap_exit(
+                    previous[symbol],
+                    rows[symbol],
+                    vwma_confirmation=strategy_id == STRATEGY_ID,
+                ):
                     close_position(
                         symbol, rows[symbol]["open"], stamp, "RSI_GAP_OPEN_EXIT"
                     )
@@ -224,7 +265,9 @@ class VwmaYearlyBacktestEngine:
                     if candidate["symbol"] not in positions
                 ),
                 key=lambda candidate: (-candidate["score"], candidate["symbol"]),
-            )[: max(0, MAX_POSITIONS - len(positions))]
+            )
+            if allocation_per_trade is None:
+                ranked = ranked[: max(0, max_positions - len(positions))]
             total_score = sum(candidate["score"] for candidate in ranked)
             opening_equity = cash + sum(
                 p["remaining_quantity"] * float(rows[s]["open"])
@@ -232,6 +275,9 @@ class VwmaYearlyBacktestEngine:
             )
             for candidate in ranked:
                 symbol = candidate["symbol"]
+                if len(positions) >= max_positions:
+                    reject(symbol, stamp, "max_positions_reached")
+                    continue
                 raw = self.entry_raw(candidate, rows[symbol], stamp, mode)
                 if raw is None:
                     reject(symbol, stamp, "next_candle_trigger_or_entry_window_not_met")
@@ -245,18 +291,34 @@ class VwmaYearlyBacktestEngine:
                         (
                             "opening_fill_failed_pivot_reward_or_weekly_stop_4_to_7_percent"
                             if self.net_volume and mode == "positional"
-                            else "gap_or_slippage_failed_annual_target_or_second_support"
+                            else (
+                                "gap_or_slippage_failed_annual_target_or_second_support"
+                            )
                         ),
                     )
                     continue
-                budget = available * candidate["score"] / total_score
+                if (
+                    allocation_per_trade is not None
+                    and min(cash, available) + 1e-6 < allocation_per_trade
+                ):
+                    reject(symbol, stamp, "insufficient_capital_for_fixed_allocation")
+                    continue
+                budget = (
+                    min(allocation_per_trade, cash, available)
+                    if allocation_per_trade is not None
+                    else available * candidate["score"] / total_score
+                )
                 risk_budget = max(0.0, opening_equity) * 0.005
                 reference_risk = (
-                    plan.get("sizing_distance", plan["risk_per_share"]) + fill * rate + plan["stoploss"] * rate
+                    plan.get("sizing_distance", plan["risk_per_share"])
+                    + fill * rate
+                    + plan["stoploss"] * rate
                 )
                 quantity = min(
                     math.floor(budget / (fill * (1 + rate))),
-                    math.floor(risk_budget / reference_risk),
+                    math.floor(risk_budget / reference_risk)
+                    if allocation_per_trade is None
+                    else math.floor(budget / (fill * (1 + rate))),
                 )
                 if quantity < (2 if plan["partial_target"] is not None else 1):
                     reject(symbol, stamp, "risk_or_budget_cannot_support_partial_exit")
@@ -264,7 +326,9 @@ class VwmaYearlyBacktestEngine:
                 if self.resting_stop:
                     first = plan["partial_target"] or plan["target2"]
                     if first * (1 - rate) <= fill * (1 + rate):
-                        reject(symbol, stamp, "first_target_does_not_cover_modeled_costs")
+                        reject(
+                            symbol, stamp, "first_target_does_not_cover_modeled_costs"
+                        )
                         continue
                 fee = quantity * fill * rate
                 spent = quantity * fill + fee
@@ -286,6 +350,7 @@ class VwmaYearlyBacktestEngine:
                     "score": candidate["score"],
                     "stoploss": plan["stoploss"],
                     "initial_stoploss": plan["stoploss"],
+                    "initial_stop_derivation": self.stop_derivation(strategy_id),
                     "stop_is_resting_order": self.resting_stop,
                     "partial_target": plan["partial_target"],
                     "second_target": plan["second_target"],
@@ -295,7 +360,10 @@ class VwmaYearlyBacktestEngine:
                     "risk_per_share": plan["risk_per_share"],
                     "reward_risk": plan["reward_risk"],
                     "risk_reward": plan["risk_reward"],
-                    "risk_budget": risk_budget,
+                    "risk_budget": risk_budget
+                    if allocation_per_trade is None
+                    else None,
+                    "allocation_per_trade": allocation_per_trade,
                     "planned_initial_risk": quantity * reference_risk,
                     "sizing_reference_is_conditional": not self.resting_stop,
                     "partial_taken": False,
@@ -306,6 +374,8 @@ class VwmaYearlyBacktestEngine:
                     "technical_evidence": candidate["checks"],
                 }
                 positions[symbol] = position
+                if allocation_per_trade is not None:
+                    available = max(0.0, available - spent)
                 allocations.append(
                     {
                         "symbol": symbol,
@@ -331,19 +401,33 @@ class VwmaYearlyBacktestEngine:
                     close_position(symbol, row["open"], stamp, "INTRADAY_SQUARE_OFF")
                     continue
                 if self.resting_stop and float(row["low"]) <= position["stoploss"]:
-                    close_position(symbol, min(float(row["open"]), position["stoploss"]), stamp, "STOPLOSS")
+                    close_position(
+                        symbol,
+                        min(float(row["open"]), position["stoploss"]),
+                        stamp,
+                        "STOPLOSS",
+                    )
                     continue
                 if (
                     position["partial_target"] is not None
                     and not position["partial_taken"]
-                    and (strategy_id != STRATEGY_ID or profit_confirmation(previous[symbol]))
+                    and (
+                        strategy_id != STRATEGY_ID
+                        or profit_confirmation(previous[symbol])
+                    )
                     and float(row["high"]) >= position["partial_target"]
                 ):
                     close_position(
                         symbol,
                         max(float(row["open"]), position["partial_target"]),
                         stamp,
-                        ("MONTHLY_PIVOT_PARTIAL_PROFIT" if strategy_id == "tf_netvol_ema_rsi_pivot" else "YEARLY_PIVOT_PARTIAL_PROFIT") if self.net_volume else "R1_PARTIAL_PROFIT",
+                        (
+                            "MONTHLY_PIVOT_PARTIAL_PROFIT"
+                            if strategy_id == "tf_netvol_ema_rsi_pivot"
+                            else "YEARLY_PIVOT_PARTIAL_PROFIT"
+                        )
+                        if self.net_volume
+                        else "R1_PARTIAL_PROFIT",
                         position["quantity"] // 2,
                         limit=position["partial_target"],
                     )
@@ -351,23 +435,37 @@ class VwmaYearlyBacktestEngine:
                     if position["post_partial_stop"] is not None:
                         position["stoploss"] = position["post_partial_stop"]
                         position["stop_reference_history"].append(
-                            {"confirmed_at": stamp.isoformat(), "reference": position["stoploss"]}
+                            {
+                                "confirmed_at": stamp.isoformat(),
+                                "reference": position["stoploss"],
+                            }
                         )
                         # Daily OHLC cannot order a new stop and a target touch.
-                        # Use the stop first when both could have occurred after the partial.
+                        # Stop first if both could occur after the partial.
                         if float(row["low"]) <= position["stoploss"]:
-                            close_position(symbol, position["stoploss"], stamp, "STOPLOSS")
+                            close_position(
+                                symbol, position["stoploss"], stamp, "STOPLOSS"
+                            )
                             continue
                 if (
                     (position["partial_taken"] or position["partial_target"] is None)
-                    and (strategy_id != STRATEGY_ID or profit_confirmation(previous[symbol]))
+                    and (
+                        strategy_id != STRATEGY_ID
+                        or profit_confirmation(previous[symbol])
+                    )
                     and float(row["high"]) >= position["target"]
                 ):
                     close_position(
                         symbol,
                         max(float(row["open"]), position["target"]),
                         stamp,
-                        ("MONTHLY_PIVOT_FINAL_TARGET" if strategy_id == "tf_netvol_ema_rsi_pivot" else "YEARLY_PIVOT_FINAL_TARGET") if self.net_volume else self.final_target_reason,
+                        (
+                            "MONTHLY_PIVOT_FINAL_TARGET"
+                            if strategy_id == "tf_netvol_ema_rsi_pivot"
+                            else "YEARLY_PIVOT_FINAL_TARGET"
+                        )
+                        if self.net_volume
+                        else self.final_target_reason,
                         limit=position["target"],
                     )
 
@@ -375,7 +473,7 @@ class VwmaYearlyBacktestEngine:
                 for symbol in list(positions):
                     close_position(symbol, rows[symbol]["close"], stamp, "END_OF_TEST")
             if (
-                len(positions) > MAX_POSITIONS
+                len(positions) > max_positions
                 or cash < -1e-6
                 or sum(p["capital_committed"] for p in positions.values())
                 > capital + 1e-6
@@ -405,7 +503,10 @@ class VwmaYearlyBacktestEngine:
                             pending_exits[symbol] = "NET_VOLUME_DISTRIBUTION_EXIT"
                         continue
                     checks = stop_conditions(
-                        previous[symbol], row, position["stoploss"], vwma_confirmation=strategy_id == STRATEGY_ID
+                        previous[symbol],
+                        row,
+                        position["stoploss"],
+                        vwma_confirmation=strategy_id == STRATEGY_ID,
                     )
                     if checks["rsi_below_30_and_gap_down"]:
                         pending_exits[symbol] = "RSI_GAP_CLOSE_CONFIRMED_EXIT"
@@ -427,11 +528,15 @@ class VwmaYearlyBacktestEngine:
                             and average > 0
                             and volume > average
                         )
-                        if (strategy_id != STRATEGY_ID or profit_confirmation(row)) and float(row["high"]) >= position["second_target"] and not (
-                            close > position["second_target"] and confirmed
+                        if (
+                            (strategy_id != STRATEGY_ID or profit_confirmation(row))
+                            and float(row["high"]) >= position["second_target"]
+                            and not (close > position["second_target"] and confirmed)
                         ):
                             pending_exits[symbol] = "R2_CLOSE_CONFIRMED_PROFIT"
-                        if confirmed and (strategy_id != STRATEGY_ID or profit_confirmation(row)):
+                        if confirmed and (
+                            strategy_id != STRATEGY_ID or profit_confirmation(row)
+                        ):
                             cleared = [
                                 position["pivot_levels"][name]
                                 for name in ("R1", "R2")
@@ -455,9 +560,7 @@ class VwmaYearlyBacktestEngine:
                             "signal_row": row,
                             "entry_plan": evaluation.get("entry_plan", {}),
                             "checks": evaluation["checks"],
-                            "indicators": {
-                                key: number(row.get(key)) for key in keys
-                            },
+                            "indicators": {key: number(row.get(key)) for key in keys},
                         }
                     )
             previous = rows
@@ -490,7 +593,7 @@ class VwmaYearlyBacktestEngine:
                 "slippage_impact_estimate": total_slip,
                 "deployment_limit": capital,
                 "cash_reserve": 0.0,
-                "max_positions": MAX_POSITIONS,
+                "max_positions": max_positions,
                 "max_observed_positions": peak_positions,
                 "max_capital_committed": peak_deployed,
                 "minimum_cash": minimum_cash,
