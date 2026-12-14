@@ -27,6 +27,8 @@ from scanner.vwma_yearly import (
 class VwmaYearlyBacktestEngine:
     VERSION = VERSION
     net_volume = False
+    resting_stop = False
+    final_target_reason = "R3_FINAL_TARGET"
 
     def __init__(self, *, strategy_engine=None):
         self.strategies = strategy_engine
@@ -194,9 +196,9 @@ class VwmaYearlyBacktestEngine:
             # Orders based on already completed data precede today's intrabar
             # targets. Current-session RSI must never be used for an open fill.
             for symbol in list(positions):
-                if self.net_volume and rows[symbol]["open"] <= positions[symbol]["stoploss"]:
+                if self.resting_stop and rows[symbol]["open"] <= positions[symbol]["stoploss"]:
                     close_position(symbol, rows[symbol]["open"], stamp, "STOPLOSS")
-                elif not self.net_volume and opening_gap_exit(previous[symbol], rows[symbol], vwma_confirmation=strategy_id == STRATEGY_ID):
+                elif not self.resting_stop and opening_gap_exit(previous[symbol], rows[symbol], vwma_confirmation=strategy_id == STRATEGY_ID):
                     close_position(
                         symbol, rows[symbol]["open"], stamp, "RSI_GAP_OPEN_EXIT"
                     )
@@ -259,7 +261,7 @@ class VwmaYearlyBacktestEngine:
                 if quantity < (2 if plan["partial_target"] is not None else 1):
                     reject(symbol, stamp, "risk_or_budget_cannot_support_partial_exit")
                     continue
-                if self.net_volume:
+                if self.resting_stop:
                     first = plan["partial_target"] or plan["target2"]
                     if first * (1 - rate) <= fill * (1 + rate):
                         reject(symbol, stamp, "first_target_does_not_cover_modeled_costs")
@@ -284,7 +286,7 @@ class VwmaYearlyBacktestEngine:
                     "score": candidate["score"],
                     "stoploss": plan["stoploss"],
                     "initial_stoploss": plan["stoploss"],
-                    "stop_is_resting_order": self.net_volume,
+                    "stop_is_resting_order": self.resting_stop,
                     "partial_target": plan["partial_target"],
                     "second_target": plan["second_target"],
                     "target": plan["target2"],
@@ -295,7 +297,7 @@ class VwmaYearlyBacktestEngine:
                     "risk_reward": plan["risk_reward"],
                     "risk_budget": risk_budget,
                     "planned_initial_risk": quantity * reference_risk,
-                    "sizing_reference_is_conditional": not self.net_volume,
+                    "sizing_reference_is_conditional": not self.resting_stop,
                     "partial_taken": False,
                     "post_partial_stop": plan.get("post_partial_stop"),
                     "stop_reference_history": [],
@@ -328,7 +330,7 @@ class VwmaYearlyBacktestEngine:
                 if mode == "intraday" and (stamp.hour, stamp.minute) >= (15, 0):
                     close_position(symbol, row["open"], stamp, "INTRADAY_SQUARE_OFF")
                     continue
-                if self.net_volume and float(row["low"]) <= position["stoploss"]:
+                if self.resting_stop and float(row["low"]) <= position["stoploss"]:
                     close_position(symbol, min(float(row["open"]), position["stoploss"]), stamp, "STOPLOSS")
                     continue
                 if (
@@ -365,7 +367,7 @@ class VwmaYearlyBacktestEngine:
                         symbol,
                         max(float(row["open"]), position["target"]),
                         stamp,
-                        ("MONTHLY_PIVOT_FINAL_TARGET" if strategy_id == "tf_netvol_ema_rsi_pivot" else "YEARLY_PIVOT_FINAL_TARGET") if self.net_volume else "R3_FINAL_TARGET",
+                        ("MONTHLY_PIVOT_FINAL_TARGET" if strategy_id == "tf_netvol_ema_rsi_pivot" else "YEARLY_PIVOT_FINAL_TARGET") if self.net_volume else self.final_target_reason,
                         limit=position["target"],
                     )
 
@@ -398,8 +400,8 @@ class VwmaYearlyBacktestEngine:
                 )
                 if symbol in positions:
                     position = positions[symbol]
-                    if self.net_volume:
-                        if evaluation["signal"] == "EXIT":
+                    if self.resting_stop:
+                        if self.net_volume and evaluation["signal"] == "EXIT":
                             pending_exits[symbol] = "NET_VOLUME_DISTRIBUTION_EXIT"
                         continue
                     checks = stop_conditions(

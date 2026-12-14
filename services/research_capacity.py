@@ -12,11 +12,15 @@ ESTIMATED_BARS = {"30d": 550, "45d": 825, "60d": 1100, "1y": 270, "2y": 540, "5y
 def estimated_rows(settings):
     from scanner.annual_exit_policy import AFFECTED
     from scanner.approved_strategies import active
+    from scanner.expansion_setups import SETUPS
     from scanner.netvol_ema_rsi_pivot import LONG_STRATEGY_ID as NETVOL_LONG_ID
     from scanner.netvol_ema_rsi_pivot import STRATEGY_ID as NETVOL_ID
     from scanner.vwma_yearly import STRATEGY_ID as VWMA_YEARLY_ID
     from scanner.weekly_floor import STRATEGY_ID, local_now
-    from services.research_history import fetch_days
+    from services.research_history import expansion_fetch_days, fetch_days
+
+    if settings.get("strategy_id") in SETUPS:
+        return expansion_fetch_days(None, settings["period"])
 
     if settings.get("interval") == "1d" and active(settings.get("strategy_id")):
         # One completed bar per session. Calendar days bound special sessions

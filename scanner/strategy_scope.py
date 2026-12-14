@@ -31,14 +31,12 @@ def require_entry_scope(strategy_id, *, mode, horizon=None, allow_research=False
     from scanner.strategy_registry import get_strategy, list_strategies
 
     if strategy_id not in {row["strategy_id"] for row in list_strategies()}:
-        raise ValueError(
-            "This strategy is retired; only Net Volume accepts new scans and entries"
-        )
+        raise ValueError("This strategy is retired for new scans and entries")
     definition = get_strategy(strategy_id)
     if (
         definition.get("implementation_status") == "gemini_research_only"
-        and not allow_research
-    ):
+        or definition.get("family") == "scanner_expansion"
+    ) and not allow_research:
         raise ValueError(
             "This strategy is quarantined to research; paper entries are disabled"
         )

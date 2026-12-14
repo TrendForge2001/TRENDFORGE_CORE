@@ -849,6 +849,9 @@ function Inspector({ item, onClose }: { item: Evidence; onClose: () => void }) {
               Indicator evidence <ChevronDown size={15} />
             </summary>
             <table className="tf-facts" aria-label="Details"><tbody>
+              {Object.entries(item).filter(([key, value]) => key.startsWith("gate_") && typeof value === "boolean").map(([key, value]) => (
+                <tr key={key}><th scope="row">{human(key.slice(5))}</th><td>{value ? "Passed" : "Failed"}</td></tr>
+              ))}
               {indicatorKeys.map(([label, key]) => (
                 <tr key={key}>
                   <th scope="row">{label}</th>
@@ -1037,6 +1040,21 @@ export default function Scanner() {
       ),
     [rows, filter, search, selectedStrategy],
   );
+  const gates = useMemo(() => {
+    const counts = new Map<string, { passed: number; checked: number }>();
+    for (const row of rows) {
+      if ((selectedStrategy && row.strategy_id !== selectedStrategy) ||
+          filterOf(row) === "ERROR" || filterOf(row) === "HISTORY") continue;
+      for (const [key, value] of Object.entries(row)) {
+        if (!key.startsWith("gate_") || typeof value !== "boolean") continue;
+        const tally = counts.get(key) ?? { passed: 0, checked: 0 };
+        tally.checked++;
+        if (value) tally.passed++;
+        counts.set(key, tally);
+      }
+    }
+    return [...counts.entries()];
+  }, [rows, selectedStrategy]);
   const active = choice
     ? (rows.find((row) => setupKey(row) === choice) ?? null)
     : null;
@@ -1295,6 +1313,18 @@ export default function Scanner() {
               selected={active}
               onSelect={(row) => setChoice(setupKey(row))}
             />
+          )}
+          {gates.length > 0 && (
+            <details className="metric-details">
+              <summary>Entry gate breakdown</summary>
+              <table className="tf-facts" aria-label="Entry gate results">
+                <thead><tr><th>Gate</th><th>Passed</th><th>Failed</th></tr></thead>
+                <tbody>{gates.map(([key, tally]) => (
+                  <tr key={key}><th scope="row">{human(key.slice(5))}</th>
+                    <td>{tally.passed}</td><td>{tally.checked - tally.passed}</td></tr>
+                ))}</tbody>
+              </table>
+            </details>
           )}
           <div className="results-footer">
             <span>

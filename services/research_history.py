@@ -77,3 +77,10 @@ def entry_sessions(frame):
             index=pd.DatetimeIndex([], tz="Asia/Kolkata"),
         )
     )
+
+
+def expansion_fetch_days(now, period):
+    from scanner.weekly_floor import local_now
+
+    stamp = local_now(now)
+    return (stamp.normalize() - cutoff(stamp, period)).days + 181

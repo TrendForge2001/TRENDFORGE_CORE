@@ -34,6 +34,7 @@ def prepare_execution(frame, *, weekly, now, strategy_id=rules.STRATEGY_ID):
 class NetVolumePivotBacktestEngine(VwmaYearlyBacktestEngine):
     VERSION = "net-volume-pivot-backtest-v4-s2-s3-stops"
     net_volume = True
+    resting_stop = True
 
     def validate(self, strategy_id, mode, interval, frames):
         if strategy_id not in rules.STRATEGY_IDS or (mode, interval) not in {
