@@ -60,13 +60,16 @@ class PortfolioBacktestService:
         from scanner.approved_strategies import (
             VERSION as APPROVED_VERSION,
         )
+        from scanner import expansion_setups as expansion
         from scanner.gemini_policy import SWING as GEMINI_SWING
         from scanner.netvol_ema_rsi_pivot import STRATEGY_ID as NETVOL_ID
         from scanner.netvol_ema_rsi_pivot import STRATEGY_IDS as NETVOL_IDS
         from scanner.vwma_yearly import STRATEGY_ID as VWMA_YEARLY_ID
         from scanner.weekly_floor import STRATEGY_ID as WEEKLY_FLOOR_ID
+        from services.research_history import expansion_fetch_days
 
         net_volume = strategy_id in NETVOL_IDS
+        expansion_research = strategy_id in expansion.SETUPS
         approved = active(strategy_id)
         overrides = {
             key: value
@@ -126,7 +129,7 @@ class PortfolioBacktestService:
             raise TechnicalTradingValidationError("Invalid NSE stock symbol")
         engine = SharedPortfolioEngine()
         try:
-            if net_volume:
+            if net_volume or expansion_research:
                 from scanner.workspace_strategies import validate_workspace_strategy
 
                 definition = validate_workspace_strategy(mode, strategy_id)
@@ -169,6 +172,8 @@ class PortfolioBacktestService:
                 requested[offset : offset + fetch_size],
                 period=f"{fetch_days(local_now(now), period, profile.interval)}d"
                 if approved
+                else f"{expansion_fetch_days(now, period)}d"
+                if expansion_research
                 else "5y"
                 if net_volume
                 or vwma_yearly
@@ -221,6 +226,13 @@ class PortfolioBacktestService:
                                 "Complete previous-period pivot history is required"
                             )
                         required = set(frame.columns)
+                    elif expansion_research:
+                        from scanner.weekly_floor import local_now
+                        from services.research_history import cutoff
+
+                        frame = expansion.prepare(completed, strategy_id)
+                        frame = frame.loc[frame.index >= cutoff(local_now(now), period)]
+                        required = {"open", "high", "low", "close", "volume", *expansion.SETUPS[strategy_id][1]}
                     elif vwma_yearly:
                         from scanner.vwma_yearly import prepare_daily
                         from scanner.weekly_floor import local_now
@@ -338,6 +350,10 @@ class PortfolioBacktestService:
                 from backtest.netvol_pivot_engine import NetVolumePivotBacktestEngine
 
                 engine = NetVolumePivotBacktestEngine()
+            elif expansion_research:
+                from backtest.expansion_engine import ExpansionBacktestEngine
+
+                engine = ExpansionBacktestEngine()
             elif vwma_yearly:
                 from backtest.vwma_yearly_engine import VwmaYearlyBacktestEngine
 
@@ -409,6 +425,13 @@ class PortfolioBacktestService:
                 "fundamentals_used": False,
             },
         }
+        if expansion_research:
+            result["engine"] = {"name": "ExpansionBacktestEngine", "version": engine.VERSION}
+            result["parameters"].update(
+                strategy_version=engine.VERSION, risk_fraction=0.005, stop_is_resting_order=True, partial_exits=False,
+                entry_fill="next_observed_session_open_plus_slippage",
+                same_bar_priority="stop_before_target",
+            )
         if net_volume:
             result["engine"] = {
                 "name": "NetVolumePivotBacktestEngine",

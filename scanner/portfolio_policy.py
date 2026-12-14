@@ -177,6 +177,11 @@ def evidence_rows(rows: list[dict], *, preserve_hold=False) -> list[dict]:
                     else {}
                 ),
                 **risk,
+                **{
+                    f"gate_{key}": value
+                    for key, value in (row.get("technical_evidence") or {}).items()
+                    if row.get("research_setup") and isinstance(value, bool)
+                },
                 **(
                     {
                         "stock_rating": (row.get("institutional_rating") or {}).get(

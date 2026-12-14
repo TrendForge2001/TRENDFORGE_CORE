@@ -522,6 +522,7 @@ class TechnicalTradingService:
             raise TechnicalTradingValidationError(
                 "Paper execution cannot be requested from a read-only report"
             )
+        from scanner import expansion_setups as expansion
         from scanner import netvol_ema_rsi_pivot as netvol
         from scanner.annual_exit_policy import AFFECTED
         from scanner.approved_strategies import active
@@ -529,6 +530,7 @@ class TechnicalTradingService:
         from scanner.weekly_floor import STRATEGY_ID as WEEKLY_FLOOR_ID
 
         is_netvol = strategy_id in netvol.STRATEGY_IDS
+        is_expansion = strategy_id in expansion.SETUPS
         approved = active(strategy_id)
         shared_annual = strategy_id in AFFECTED
         vwma_yearly = strategy_id == VWMA_YEARLY_ID
@@ -623,6 +625,8 @@ class TechnicalTradingService:
                         now=observed_now,
                         strategy_id=strategy_id,
                     )
+                elif is_expansion:
+                    frame = expansion.prepare(completed, strategy_id)
                 elif vwma_yearly:
                     from scanner.vwma_yearly import prepare_daily
 
@@ -653,6 +657,8 @@ class TechnicalTradingService:
                         strategy_id=strategy_id,
                     )
                     if is_netvol
+                    else expansion.evaluate(frame.iloc[-2], frame.iloc[-1], strategy_id, tick_size)
+                    if is_expansion
                     else latest_signal(frame, profile)
                     if strategy_id is None
                     else workspace_signal(
@@ -673,6 +679,7 @@ class TechnicalTradingService:
                 data_block_reason = block_reason
                 if (
                     is_netvol
+                    or is_expansion
                     or vwma_yearly
                     or shared_annual
                     or strategy_id in EMA_PIVOT_SETUPS
@@ -747,6 +754,7 @@ class TechnicalTradingService:
                             else {}
                         ),
                         "research_setup": is_netvol
+                        or is_expansion
                         or vwma_yearly
                         or shared_annual
                         or strategy_id in EMA_PIVOT_SETUPS,
@@ -856,15 +864,16 @@ class TechnicalTradingService:
         from scanner.approved_strategies import VERSION as APPROVED_VERSION
         from scanner.strategy_registry import REGISTRY_VERSION
 
+        policy_version = expansion.VERSION if is_expansion else APPROVED_VERSION if approved else None
         for item in results:
-            item["exit_policy_version"] = APPROVED_VERSION if approved else None
+            item["exit_policy_version"] = policy_version
             item["registry_version"] = REGISTRY_VERSION
         return {
             "status": "completed",
             "run_id": run_id,
             "mode": profile.mode,
             "registry_version": REGISTRY_VERSION,
-            "exit_policy_version": APPROVED_VERSION if approved else None,
+            "exit_policy_version": policy_version,
             "strategy_id": strategy_id,
             "strategy_name": registered_strategy["name"]
             if registered_strategy
@@ -915,7 +924,9 @@ class TechnicalTradingService:
         from scanner.vwma_yearly import STRATEGY_ID as VWMA_YEARLY_ID
         from scanner.weekly_floor import STRATEGY_ID as WEEKLY_FLOOR_ID
 
-        if strategy_id in AFFECTED | {WEEKLY_FLOOR_ID, VWMA_YEARLY_ID}:
+        from scanner.expansion_setups import SETUPS
+
+        if strategy_id in AFFECTED | {WEEKLY_FLOOR_ID, VWMA_YEARLY_ID} | SETUPS.keys():
             from services.portfolio_backtest_service import PortfolioBacktestService
 
             if capital != 100_000.0:

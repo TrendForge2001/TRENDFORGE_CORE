@@ -11,6 +11,7 @@ from dataclasses import asdict, dataclass, replace
 from typing import Any
 
 from scanner.ema_pivot_setups import EMA_PIVOT_SETUPS, setup_indicators
+from scanner.expansion_setups import SETUPS as EXPANSION_SETUPS
 from scanner.netvol_ema_rsi_pivot import INDICATORS as NETVOL_INDICATORS, STRATEGY_ID as NETVOL_ID, LONG_STRATEGY_ID as NETVOL_LONG_ID, LONG_INDICATORS as NETVOL_LONG_INDICATORS
 from scanner.vwma_yearly import INDICATORS as VWMA_YEARLY_INDICATORS
 from scanner.vwma_yearly import STRATEGY_ID as VWMA_YEARLY_ID
@@ -847,6 +848,18 @@ STRATEGIES = tuple(
     replace(item, paper_eligible=True, implementation_status="dedicated_paper",
             notes=(*item.notes, "Daily NIFTY 500 paper execution uses the Net Volume basket. Weekly signals remain research only."))
     for item in STRATEGIES if item.strategy_id in {NETVOL_ID, NETVOL_LONG_ID}
+)
+STRATEGIES += tuple(
+    _s(
+        key, name, "user_analysis", "scanner_expansion", entry,
+        modes=("swing",), intervals=("1d",), default_interval="1d",
+        indicators=indicators, entry=(entry,), exit=("Protective stop or full target.",),
+        targets=(target,), stops=(stop,),
+        risk=("Historical shared-account sizing at 0.5% equity risk per trade.",),
+        paper_eligible=False, status="dedicated_research",
+        notes=("Research proposal v1. Backtest and review before paper admission.",),
+    )
+    for key, (name, indicators, entry, stop, target) in EXPANSION_SETUPS.items()
 )
 _BY_ID = {**_SUSPENDED_BY_ID, **_RETIRED_BY_ID,
           **{item.strategy_id: item for item in STRATEGIES}}
