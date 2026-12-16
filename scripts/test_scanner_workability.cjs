@@ -1,0 +1,30 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const ts = require('../frontend/node_modules/typescript');
+const code = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../frontend/src/lib/model.ts'), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+const mod = { exports: {} };
+new Function('exports', code)(mod.exports);
+const { combineEntryGateSummaries, combineScanReports } = mod.exports;
+const summary = (strategy_id, passed) => ({ strategy_id, evaluated: 50, all_conditions_passed: passed, entry_eligible: 0, warming_up: 0, unavailable: 2, stale: 1, gates: [{ gate: 'buying_volume', checked: 48, passed, failed: 48 - passed, not_evaluated: 2, first_failure: 3, remaining_after_gate: passed }] });
+test('stock chunks sum qualification counts within their strategy without mutation', () => {
+  const values = [summary('short', 2), summary('short', 3), summary('long', 1)];
+  const before = JSON.stringify(values);
+  const merged = combineEntryGateSummaries(values);
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0].evaluated, 100);
+  assert.equal(merged[0].all_conditions_passed, 5);
+  assert.equal(merged[0].gates[0].remaining_after_gate, 5);
+  assert.equal(merged[0].gates[0].not_evaluated, 4);
+  assert.equal(merged[1].evaluated, 50);
+  assert.equal(JSON.stringify(values), before);
+});
+test('combined scan keeps the cumulative summary from all completed chunks', () => {
+  const batch = { report: { rows: [] } };
+  const children = [2, 3].map(passed => ({ report: { rows: [{ symbol: 'TEST' }], entry_gate_summary: [summary('short', passed)] } }));
+  const result = combineScanReports(batch, children);
+  assert.equal(result.report.rows.length, 2);
+  assert.equal(result.report.entry_gate_summary[0].all_conditions_passed, 5);
+  assert.equal(combineScanReports(batch, [...children, { report: { rows: [] } }]).report.entry_gate_summary, undefined);
+});

@@ -48,6 +48,16 @@ export type BatchSummary = {
   child_batch_id?: string;
   scan_retry_of?: string | null;
 };
+export type EntryGateSummary = {
+  strategy_id: string;
+  evaluated: number;
+  all_conditions_passed: number;
+  entry_eligible: number;
+  warming_up: number;
+  unavailable: number;
+  stale: number;
+  gates: { gate: string; checked: number; passed: number; failed: number; not_evaluated: number; first_failure: number; remaining_after_gate: number }[];
+};
 export type Report = {
   run_id: string;
   generated_at: string;
@@ -61,6 +71,7 @@ export type Report = {
   parameters?: Evidence;
   metrics?: Evidence;
   scanner_counts?: Evidence;
+  entry_gate_summary?: EntryGateSummary[];
   history_alignment?: {
     included_symbols?: string[];
     excluded_symbols?: { symbol: string; reason: string }[];
@@ -237,6 +248,23 @@ export const guardrail = (row: Evidence) =>
       "Execution eligibility has not been recorded",
     ),
   );
+export function combineEntryGateSummaries(summaries: EntryGateSummary[]): EntryGateSummary[] {
+  const groups = new Map<string, EntryGateSummary>();
+  for (const summary of summaries) {
+    const existing = groups.get(summary.strategy_id);
+    if (!existing) {
+      groups.set(summary.strategy_id, { ...summary, gates: summary.gates.map(stage => ({ ...stage })) });
+      continue;
+    }
+    for (const key of ["evaluated", "all_conditions_passed", "entry_eligible", "warming_up", "unavailable", "stale"] as const) existing[key] += summary[key];
+    for (const stage of summary.gates) {
+      const target = existing.gates.find(item => item.gate === stage.gate);
+      if (!target) { existing.gates.push({ ...stage }); continue; }
+      for (const key of ["checked", "passed", "failed", "not_evaluated", "first_failure", "remaining_after_gate"] as const) target[key] += stage[key];
+    }
+  }
+  return [...groups.values()];
+}
 export function combineScanReports(batch: Batch, children: Batch[]): Batch {
   if (!batch.report) return batch;
   const rows = children.flatMap((child) => child.report?.rows ?? []);
@@ -245,6 +273,9 @@ export function combineScanReports(batch: Batch, children: Batch[]): Batch {
     report: {
       ...batch.report,
       report_type: "scanner_indicator_snapshot",
+      entry_gate_summary: children.every(child => Array.isArray(child.report?.entry_gate_summary))
+        ? combineEntryGateSummaries(children.flatMap(child => child.report?.entry_gate_summary ?? []))
+        : undefined,
       rows,
     },
   };

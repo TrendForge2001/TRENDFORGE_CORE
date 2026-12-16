@@ -1055,6 +1055,9 @@ export default function Scanner() {
     }
     return [...counts.entries()];
   }, [rows, selectedStrategy]);
+  const workability = current?.report?.entry_gate_summary?.filter(
+    item => !selectedStrategy || item.strategy_id === selectedStrategy,
+  ) ?? [];
   const active = choice
     ? (rows.find((row) => setupKey(row) === choice) ?? null)
     : null;
@@ -1314,7 +1317,23 @@ export default function Scanner() {
               onSelect={(row) => setChoice(setupKey(row))}
             />
           )}
-          {gates.length > 0 && (
+          {workability.map(item => (
+            <details className="metric-details" key={item.strategy_id} open>
+              <summary>Entry qualification · {catalog.strategies.find(s => s.strategy_id === item.strategy_id)?.name ?? human(item.strategy_id)}</summary>
+              <p className="subtle">Original scan: {fmt(item.evaluated, 0)} evaluated · {fmt(item.all_conditions_passed, 0)} passed all technical conditions · {fmt(item.entry_eligible, 0)} entry eligible. Warm-up: {fmt(item.warming_up, 0)} · Unavailable: {fmt(item.unavailable, 0)} · Stale: {fmt(item.stale, 0)}.</p>
+              <p className="subtle">Passed and failed counts assess each gate independently. Remaining counts show stocks passing every gate up to that row. Technical qualification is followed by paper admission and available capital checks.</p>
+              <div className="ledger-scroll">
+                <table className="tf-facts" aria-label="Cumulative entry qualification">
+                  <thead><tr><th>Gate</th><th>Passed</th><th>Failed</th><th>Not evaluated</th><th>First failure</th><th>Remaining</th></tr></thead>
+                  <tbody>{item.gates.map(stage => (
+                    <tr key={stage.gate}><th scope="row">{human(stage.gate)}</th>
+                      <td>{stage.passed}</td><td>{stage.failed}</td><td>{stage.not_evaluated}</td><td>{stage.first_failure}</td><td>{stage.remaining_after_gate}</td></tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            </details>
+          ))}
+          {!workability.length && gates.length > 0 && (
             <details className="metric-details">
               <summary>Entry gate breakdown</summary>
               <table className="tf-facts" aria-label="Entry gate results">

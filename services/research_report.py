@@ -174,6 +174,16 @@ def build_report(result, *, kind, horizon=None, stock_list=None, historical=Fals
         else {},
     }
     extra_tables = {}
+    if kind == "scan":
+        from services.scanner_workability import entry_gate_summary, gate_table
+
+        report["entry_gate_summary"] = entry_gate_summary(
+            rows, result.get("strategy_id")
+        )
+        if report["entry_gate_summary"]:
+            extra_tables["Entry Gate Breakdown"] = gate_table(
+                report["entry_gate_summary"]
+            )
     if kind == "backtest":
         report["equity_curve"] = [
             dict(point) for point in result.get("equity_curve", [])

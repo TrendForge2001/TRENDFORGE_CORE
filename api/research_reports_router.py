@@ -211,6 +211,17 @@ def research_reports_router(
             if batch["scan_recheck_available"]:
                 batch["scan_recheck"] = latest_recheck(manager().repository, batch)
         if batch["report"]:
+            if (
+                batch["kind"] == "scan"
+                and batch["report"].get("report_type") == "scanner_indicator_snapshot"
+                and "entry_gate_summary" not in batch["report"]
+            ):
+                from services.scanner_workability import entry_gate_summary
+
+                batch["report"]["entry_gate_summary"] = entry_gate_summary(
+                    batch["report"].get("rows", []),
+                    batch["strategy_id"],
+                )
             excluded = {
                 "csv",
                 "xlsx_base64",
