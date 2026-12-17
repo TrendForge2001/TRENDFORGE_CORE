@@ -28,7 +28,12 @@ jobs:
           python-version: "3.12"
       - name: Rebuild and verify the committed static workbench
         run: |
-          npm --prefix frontend run build
+          # Next's flight-entry loader hashes absolute source paths into entry
+          # chunk IDs. Match the release workspace, rather than runner checkout paths.
+          sudo install -d -o "$(id -un)" -g "$(id -gn)" /workspace/TRENDFORGE_CORE
+          cp -a frontend /workspace/TRENDFORGE_CORE/frontend
+          npm --prefix /workspace/TRENDFORGE_CORE/frontend run build
+          cp -a /workspace/TRENDFORGE_CORE/frontend/out frontend/out
           python -m scripts.build_workbench_bundle --check
 
 

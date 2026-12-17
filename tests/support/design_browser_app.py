@@ -26,7 +26,7 @@ def seed_scanner_workflow():
         return {"seeded": True}
     request = {
         "horizon": "short_term",
-        "strategy_id": "tf_swing_ema20_50_rsi_volume",
+        "strategy_id": "tf_netvol_ema_rsi_pivot",
         "stock_list": "NIFTY 50",
         "symbols": ["TCS", "INFY", "RELIANCE"],
     }

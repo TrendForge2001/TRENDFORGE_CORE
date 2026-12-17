@@ -56,7 +56,13 @@ def main(*, check=False):
                     for name in changed[:3]:
                         left, right = committed.read(name), rebuilt.read(name)
                         offset = next(
-                            (i for i, (a, b) in enumerate(zip(left, right)) if a != b),
+                            (
+                                i
+                                for i, (a, b) in enumerate(
+                                    zip(left, right, strict=False)
+                                )
+                                if a != b
+                            ),
                             0,
                         )
                         print(
