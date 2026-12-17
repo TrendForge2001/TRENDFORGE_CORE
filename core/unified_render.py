@@ -21,6 +21,7 @@ from starlette.routing import Mount, Route
 from streamlit.starlette import App as StreamlitApp
 
 from core.owner_access import OwnerAccessMiddleware
+from core.public_scanner import public_scanner
 from core.security_headers import SecurityHeaders
 
 
@@ -163,6 +164,7 @@ def build_unified_app(core_app: Any, *, serve_workbench: bool = False) -> Starle
                 methods=["GET", "HEAD"],
             ),
             Route("/", endpoint=homepage, methods=["GET"]),
+            Route("/public/scanner", endpoint=public_scanner, methods=["GET"]),
             Route("/app/watchlists", endpoint=homepage, methods=["GET", "HEAD"]),
             Route("/app/technical_scanner", endpoint=homepage, methods=["GET", "HEAD"]),
             *routes,
