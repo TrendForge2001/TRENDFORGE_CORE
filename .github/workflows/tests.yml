@@ -29,8 +29,7 @@ jobs:
       - name: Rebuild and verify the committed static workbench
         run: |
           npm --prefix frontend run build
-          python -m scripts.build_workbench_bundle
-          git diff --exit-code -- frontend/workbench.zip
+          python -m scripts.build_workbench_bundle --check
 
 
   render-deployment:
@@ -77,6 +76,7 @@ jobs:
         run: |
           quality_paths=(
             backtest/expansion_risk_profile.py tests/test_expansion_risk_research.py
+            tests/support/legacy_research_catalog.py tests/test_workbench_bundle_reproducibility.py
             core/research_proxy.py tests/test_research_proxy.py
             services/research_kite_session.py api/research_kite_session_router.py tests/test_research_kite_session.py services/research_connection_probe.py
             services/remote_paper_validation.py tests/test_remote_paper_validation.py
@@ -462,7 +462,7 @@ jobs:
               raise SystemExit("Unified runtime did not create a Starlette application")
 
           paths = [getattr(route, "path", None) for route in start.app.routes]
-          if "/app" not in paths or "/" not in paths:
+          if not {"/app/workbench", "/app/workbench/api/core", "/"}.issubset(paths):
               raise SystemExit(f"Unified runtime routes missing: {paths}")
 
           print("UNIFIED_RENDER_IMPORT=true")

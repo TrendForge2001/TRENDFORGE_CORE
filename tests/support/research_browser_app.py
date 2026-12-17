@@ -10,8 +10,10 @@ from api.research_reports_router import research_reports_router
 from core.database import initialize_database
 from core.unified_render import build_unified_app
 from services.research_batches import ResearchBatchManager
+from tests.support.legacy_research_catalog import install
 from tests.support.weekly_browser_market import technical_service
 
+install()
 initialize_database(os.environ["DATABASE_PATH"])
 technical = technical_service(os.environ["DATABASE_PATH"])
 repository = technical.repository
