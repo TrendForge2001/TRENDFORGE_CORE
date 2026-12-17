@@ -9,7 +9,7 @@ import { Facts } from "./ui/data-table";
 import { useWorkspace } from "./workspace-state";
 
 type Scope = { strategy_id?: string; basket_policy_version?: string; count: number; page_size: number; revision: string; candle_at: string; stale_membership: boolean };
-type Candidate = { strategy_id?: string; pivot_extensions?: Record<string, number>;
+type Candidate = { strategy_id?: string; strategy_evaluations?: { strategy_id: string; status: string; reason?: string }[]; pivot_extensions?: Record<string, number>;
   target_name?: string; second_target_name?: string; final_target_name?: string; stop_reference_name?: string;
   symbol: string; name?: string; status: string; entry?: number; exit?: number; stop_reference?: number;
   second_exit?: number; final_exit?: number; ltp?: number | null; ltp_at?: string | null;
@@ -21,7 +21,7 @@ type SavedRun = { id: string; scope: Scope; rows: Candidate[] };
 const price = (value?: number | null) => value == null ? "—" : money(value);
 
 export default function StrategyBasket() {
-  const { read, notify } = useWorkspace();
+  const { read, notify, catalog } = useWorkspace();
   const priorJob = useRef<BasketJob | undefined>(undefined);
   const [strategyId, setStrategyId] = useState("tf_netvol_ema_rsi_pivot");
   const [job, setJob] = useState<BasketJob>();
@@ -88,14 +88,17 @@ export default function StrategyBasket() {
     pivot: selected.filter(row => row.status === "candidate").length,
   };
   const priorMomentumEvidenceMissing = visible.some(row => row.status === "momentum_filtered" && row.rsi_passed == null);
+  const paperStrategies = catalog.strategies.filter(strategy => strategy.lifecycle === "PAPER");
+  const isNetVolume = ["tf_netvol_ema_rsi_pivot", "tf_netvol_long_term"].includes(strategyId);
   return <>
-    <label htmlFor="basket-strategy">Strategy</label><select id="basket-strategy" value={strategyId} disabled={running} onChange={event => setStrategyId(event.target.value)}><option value="tf_netvol_ema_rsi_pivot">Short Term NET VOLUME · EMA 20/50 · Monthly pivots</option><option value="tf_netvol_long_term">Long Term NET VOLUME · EMA 50/100 · Yearly pivots</option></select>
-    <header className="page-heading"><div><h1>Strategy Basket</h1><p>NIFTY 500 · Short Term and Long Term NET VOLUME</p></div></header>
+    <label htmlFor="basket-strategy">Strategy</label><select id="basket-strategy" value={strategyId} disabled={running} onChange={event => setStrategyId(event.target.value)}>{paperStrategies.length > 2 && <option value="all">All strategies</option>}{paperStrategies.map(strategy => <option value={strategy.strategy_id} key={strategy.strategy_id}>{strategy.name}</option>)}</select>
+    <header className="page-heading"><div><h1>Strategy Basket</h1><p>NIFTY 500 · Enabled paper strategies</p></div></header>
     <section className="panel streak-catalog">
-      <p>{strategyId === "tf_netvol_long_term" ? "EMA50 must be above EMA100, with close within 8% above EMA50." : "EMA20 must be above EMA50, with close within 8% above EMA20."} RSI-14 must be between 50 and 70 and rising or above its 5-bar average. Require bullish signed volume above 1.2× the prior 20-day average and a positive 5-day signed-volume sum.</p>
+      {isNetVolume ? <><p>{strategyId === "tf_netvol_long_term" ? "EMA50 must be above EMA100, with close within 8% above EMA50." : "EMA20 must be above EMA50, with close within 8% above EMA20."} RSI-14 must be between 50 and 70 and rising or above its 5-bar average. Require bullish signed volume above 1.2× the prior 20-day average and a positive 5-day signed-volume sum.</p>
       <p>Enter on a bounce or breakout at {strategyId === "tf_netvol_long_term" ? "yearly" : "monthly"} S1, P or R1 with at least 1.5R to the first target. Use S2 below entry for the protective stop, falling back to S3 only when S2 is invalid. Recheck the same 1.5R minimum at the actual fill. Book half at the first target and the rest at the next, or exit the full position when only R3 remains. Heavy selling below the fast EMA also triggers an exit.</p>
+      </> : <p>{strategyId === "all" ? "Evaluate all six strategies from each stock’s completed daily candles. Each setup uses its own native stop and targets. All strategies share two positions of ₹50,000 each." : catalog.strategies.find(strategy => strategy.strategy_id === strategyId)?.description}</p>}
       <p className="muted">Scans run in the background. You can close this page and return later. Progress is saved after every batch and recovered after a service restart. Pause takes effect after the in-flight batch.</p>
-      <p>Scan and send to paper queues qualifying setups from the completed scan. Paper entries require at least ₹100, NIFTY 50 above its daily EMA50, and index RSI-14 above 48. After booking half, the remaining paper stop moves to entry + 0.30%.</p>
+      <p>Scan and send to paper queues qualifying setups from the completed scan. Native stop/target, fresh quote and shared account checks apply. NET VOLUME additionally requires price ≥ ₹100 and its index regime filter; its remaining stop moves to entry + 0.30% after booking half.</p>
       <div className="paper-tabs">
         <button className="button primary" disabled={running || loadingSaved} onClick={() => void scan(false, true)}>Scan and send to paper</button>
         <button className="button" disabled={running || loadingSaved} onClick={() => void scan()}>Scan only</button>
@@ -111,14 +114,15 @@ export default function StrategyBasket() {
         ["Constituents", scope.stale_membership ? "Cached membership" : "NSE membership"],
       ]} /></div>}
       {error && <p role="alert" className="negative">{error}</p>}
-      {scope && <p className="muted">Results: {scope.strategy_id === "tf_netvol_long_term" ? "Long Term NET VOLUME · Yearly pivots" : "Short Term NET VOLUME · Monthly pivots"}</p>}
-      {scope && scope.basket_policy_version !== "net-volume-basket-paper-v9-s2-s3-stops" && <p className="warning">Saved results use earlier pivot rules. Start a fresh scan to apply the Net Volume strategy.</p>}
+      {scope && <p className="muted">Results: {scope.strategy_id === "all" ? "All strategies" : catalog.strategies.find(strategy => strategy.strategy_id === scope.strategy_id)?.name ?? "Short Term NET VOLUME"}</p>}
+      {scope && !["net-volume-basket-paper-v9-s2-s3-stops", "scanner-expansion-paper-v1-fixed-50000"].includes(scope.basket_policy_version ?? "") && <p className="warning">Saved results use an earlier policy. Start a fresh scan to apply the current strategy rules.</p>}
       {scope && !running && rows.length < scope.count && <p className="warning">Partial results. {scope.count - rows.length} stocks remain unevaluated.</p>}
       {previous && previous.id !== runId && <button className="button" onClick={() => setShowPrevious(!showPrevious)}>
         {showPrevious ? "Show current scan" : "Show last completed basket"}
       </button>}
       {showPrevious && previous && <p>Showing completed basket for {previous.scope.candle_at}.</p>}
-      {!!visible.length && <section aria-label="Scan stage results">
+      {!!visible.length && !isNetVolume && <section aria-label="Strategy results"><h3>Strategy results</h3><Facts label="Qualifying stocks per strategy" rows={paperStrategies.filter(strategy => strategyId === "all" || strategy.strategy_id === strategyId).map(strategy => [strategy.name, visible.filter(row => row.strategy_evaluations ? row.strategy_evaluations.some(item => item.strategy_id === strategy.strategy_id && item.status === "candidate") : row.strategy_id === strategy.strategy_id && row.status === "candidate").length])} /></section>}
+      {!!visible.length && isNetVolume && <section aria-label="Scan stage results">
         <h2>Filter stages</h2>
         <table className="tf-facts" aria-label="Strategy basket filter stages">
           <thead><tr><th scope="col">Stage</th><th scope="col">Rule</th><th scope="col">Stocks passed</th></tr></thead>
@@ -133,7 +137,7 @@ export default function StrategyBasket() {
       {selected.some(row => row.reason === "Yearly R1–R3 or second support unavailable at this price") &&
         <p className="muted">Saved results use the earlier pivot summary. A fresh scan will show the available levels and specific blockers.</p>}
       <div className="basket-filter"><label>Show stocks <select value={filter} onChange={event => setFilter(event.target.value)}><option value="setups">Qualifying and waiting setups</option><option value="candidate">Candidates</option><option value="wait">Waiting for a trade plan</option><option value="filtered">Filtered by indicators</option><option value="unavailable">Unavailable data</option><option value="all">All evaluated stocks</option></select></label><span>{displayed.length} stocks shown</span></div>
-      <div className="basket-stock-cards">{displayed.map(row => <article className="basket-stock-card" key={row.symbol}><div className="section-line"><div><strong>{row.symbol}</strong><small>{row.name}</small></div><span className={`small-tag ${row.status === "candidate" ? "positive" : "warning"}`}>{row.status === "candidate" ? "Qualified" : row.status === "wait" ? "Trade plan waiting" : row.status === "unavailable" ? "Data unavailable" : "Filtered"}</span></div><div className="basket-card-values"><div><small>Signal close</small><strong>{price(row.signal_close ?? row.entry)}</strong></div><div><small>RSI14 · 50–70 + momentum</small><strong>{row.rsi?.toFixed(2) ?? "—"}</strong></div><div><small>Net Volume · above 1.2×</small><strong>{row.volume_multiple?.toFixed(2) ?? "—"}×</strong></div></div><p>{row.status === "candidate" ? "EMA, RSI, volume and trade plan passed. Paper admission is checked separately." : row.reason ?? "Indicator conditions have not passed."}</p><details><summary>Why this decision?</summary><div className="basket-card-values"><div><small>{scope?.strategy_id === "tf_netvol_long_term" ? "EMA50" : "EMA20"}</small><strong>{price(scope?.strategy_id === "tf_netvol_long_term" ? row.ema50 : row.ema20)}</strong></div><div><small>{scope?.strategy_id === "tf_netvol_long_term" ? "EMA100" : "EMA50"}</small><strong>{price(scope?.strategy_id === "tf_netvol_long_term" ? row.ema100 : row.ema50)}</strong></div><div><small>Stop</small><strong>{price(row.stop_reference)}</strong></div><div><small>First target</small><strong>{price(row.exit)}</strong></div></div><p className="muted">{scope?.strategy_id === "tf_netvol_long_term" ? "EMA50 must exceed EMA100; close must be within 8% above EMA50." : "EMA20 must exceed EMA50; close must be within 8% above EMA20."} RSI14 must be 50–70 with momentum. Signed buying volume must exceed 1.2× prior SMA20 with a positive 5-day sum.</p></details>{row.entry != null && <button className="button" onClick={() => setPlan(row)}>View chart & trade plan</button>}</article>)}</div>
+      <div className="basket-stock-cards">{displayed.map(row => <article className="basket-stock-card" key={row.symbol}><div className="section-line"><div><strong>{row.symbol}</strong><small>{row.name}</small></div><span className={`small-tag ${row.status === "candidate" ? "positive" : "warning"}`}>{row.status === "candidate" ? "Qualified" : row.status === "wait" ? "Trade plan waiting" : row.status === "unavailable" ? "Data unavailable" : "Filtered"}</span></div><div className="basket-card-values"><div><small>Signal close</small><strong>{price(row.signal_close ?? row.entry)}</strong></div><div><small>RSI14 · 50–70 + momentum</small><strong>{row.rsi?.toFixed(2) ?? "—"}</strong></div><div><small>Net Volume · above 1.2×</small><strong>{row.volume_multiple?.toFixed(2) ?? "—"}×</strong></div></div><p>{row.status === "candidate" ? "Native strategy conditions and trade plan passed. Paper admission is checked separately." : row.reason ?? "Indicator conditions have not passed."}</p><details><summary>Why this decision?</summary><div className="basket-card-values"><div><small>{scope?.strategy_id === "tf_netvol_long_term" ? "EMA50" : "EMA20"}</small><strong>{price(scope?.strategy_id === "tf_netvol_long_term" ? row.ema50 : row.ema20)}</strong></div><div><small>{scope?.strategy_id === "tf_netvol_long_term" ? "EMA100" : "EMA50"}</small><strong>{price(scope?.strategy_id === "tf_netvol_long_term" ? row.ema100 : row.ema50)}</strong></div><div><small>Stop</small><strong>{price(row.stop_reference)}</strong></div><div><small>First target</small><strong>{price(row.exit)}</strong></div></div><p className="muted">{scope?.strategy_id === "tf_netvol_long_term" ? "EMA50 must exceed EMA100; close must be within 8% above EMA50." : "EMA20 must exceed EMA50; close must be within 8% above EMA20."} RSI14 must be 50–70 with momentum. Signed buying volume must exceed 1.2× prior SMA20 with a positive 5-day sum.</p></details>{row.entry != null && <button className="button" onClick={() => setPlan(row)}>View chart & trade plan</button>}</article>)}</div>
       {!!selected.length && <details className="basket-full-table"><summary>Detailed level table</summary><div className="table-scroll paper-ledger-scroll" tabIndex={0} role="region" aria-label="Scrollable strategy basket results"><table className="paper-ledger">
         <thead><tr>{["Stock", "LTP", "RSI-14", "Volume / MA-20", "Entry pivot", "Signal close", "First target", "Next / Final target", "Stoploss", "R to first target", "Status"].map(label => <th key={label}>{label}</th>)}</tr></thead>
         <tbody>{selected.map(row => <tr key={row.symbol}>

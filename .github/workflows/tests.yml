@@ -95,6 +95,7 @@ jobs:
             services/workbench_export.py tests/test_trade_level_proportions.py
             services/backtest_diagnostics.py tests/test_backtest_review_changes.py
             services/scanner_workability.py tests/test_scanner_workability.py
+            scanner/paper_scope.py tests/test_all_strategy_paper.py
             backtest/vwma_yearly_engine.py backtest/expansion_engine.py tests/test_netvol_ema_rsi_pivot.py
             services/strategy_provenance.py services/paper_trade_audit.py
             services/evaluation_diagnostics.py webapp/evidence_panel.py

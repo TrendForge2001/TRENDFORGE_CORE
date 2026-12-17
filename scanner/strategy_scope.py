@@ -34,9 +34,13 @@ def require_entry_scope(strategy_id, *, mode, horizon=None, allow_research=False
         raise ValueError("This strategy is retired for new scans and entries")
     definition = get_strategy(strategy_id)
     if (
-        definition.get("implementation_status") == "gemini_research_only"
-        or definition.get("family") == "scanner_expansion"
-    ) and not allow_research:
+        (
+            definition.get("implementation_status") == "gemini_research_only"
+            or definition.get("family") == "scanner_expansion"
+        )
+        and not allow_research
+        and not definition.get("paper_eligible")
+    ):
         raise ValueError(
             "This strategy is quarantined to research; paper entries are disabled"
         )

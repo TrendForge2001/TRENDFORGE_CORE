@@ -17,19 +17,17 @@ from tests.test_saved_strategy_automation import build
 from tests.test_scanner_workflow import repository as repository
 
 
-def test_every_catalog_and_horizon_exposes_only_net_volume():
-    assert {row["strategy_id"] for row in list_strategies()} == {
-        STRATEGY_ID,
-        LONG_STRATEGY_ID,
-    }
-    assert list_strategies()[0]["paper_eligible"] is True
-    for horizon, interval in [("short_term", "1d"), ("long_term", "1wk")]:
-        choices = list(horizon_strategies(horizon).values())
-        assert len(choices) == 1
-        assert (choices[0]["strategy_id"], choices[0]["interval"]) == (
-            LONG_STRATEGY_ID if horizon == "long_term" else STRATEGY_ID,
-            interval,
-        )
+def test_catalog_research_scanners_do_not_implicitly_enable_paper():
+    from scanner.paper_scope import ALL_IDS
+
+    assert {row["strategy_id"] for row in list_strategies()} == ALL_IDS
+    assert {
+        row["strategy_id"] for row in list_strategies() if row["paper_eligible"]
+    } == {STRATEGY_ID, LONG_STRATEGY_ID}
+    for horizon, key in [("short_term", STRATEGY_ID), ("long_term", LONG_STRATEGY_ID)]:
+        assert key in {
+            row["strategy_id"] for row in horizon_strategies(horizon).values()
+        }
     assert not horizon_strategies("medium_term")
     with pytest.raises(ValueError, match="retired"):
         require_entry_scope("tf_swing_ema20_50_rsi_volume", mode="swing")
@@ -229,3 +227,18 @@ def test_long_paper_scope_is_selectable_without_enabling_other_strategies(monkey
     env.service.configure(False)
     with pytest.raises(ValueError):
         env.service.configure(True, strategy_ids=[STRATEGY_ID, LONG_STRATEGY_ID])
+
+
+def test_one_use_owner_command_starts_all_six(setup, monkeypatch):
+    from scanner.paper_scope import ALL_IDS
+
+    monkeypatch.setenv("TRENDFORGE_PAPER_ALL_STRATEGIES", "true")
+    env = setup
+    env.command["action"] = "start_all_strategies_paper"
+    env.run()
+    assert len(env.starts) == 1
+    assert set(env.starts[0][1]["strategy_ids"]) == ALL_IDS
+    assert env.receipt()["phase"] == "all_strategies_started"
+    assert env.receipt()["target_strategy_count"] == 6
+    env.run()
+    assert len(env.starts) == 1

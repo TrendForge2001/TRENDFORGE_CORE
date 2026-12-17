@@ -122,7 +122,7 @@ export default function PaperTools() {
     strategy.paper_eligible && !["review_required", "confirmation_only"].includes(strategy.entry_policy),
   );
 
-  useEffect(() => { if (automation?.enabled && automation.target_strategy_ids?.length === 1) setPaperStrategy(automation.target_strategy_ids[0]); }, [automation?.enabled, automation?.target_strategy_ids]);
+  useEffect(() => { if (automation?.enabled && automation.target_strategy_ids?.length) setPaperStrategy(automation.target_strategy_ids.length > 1 ? "all" : automation.target_strategy_ids[0]); }, [automation?.enabled, automation?.target_strategy_ids]);
   async function control(enabled: boolean) {
     if (busy || (enabled && (!automation || !confirmed))) return;
     setBusy(true);
@@ -133,7 +133,7 @@ export default function PaperTools() {
         body: JSON.stringify(enabled && automation ? {
           enabled: true, confirm_render_executor: true,
           universe: "NIFTY 500", admission_mode: "net_volume",
-          symbols: null, strategy_ids: [paperStrategy],
+          symbols: null, strategy_ids: paperStrategy === "all" ? eligible.map(strategy => strategy.strategy_id) : [paperStrategy],
           assume_short_borrow: false,
         } : { enabled: false }),
       });
@@ -178,19 +178,19 @@ export default function PaperTools() {
   const startAllowed = !!automation?.worker_running && !automation.enabled &&
     !automation.blockers.length && readiness?.kill_switch === false &&
     monitor?.running === true && !monitor.last_error && confirmed;
-  const netVolumePosition = (row: Trade) => ["tf_netvol_ema_rsi_pivot", "tf_netvol_long_term"].includes(String(row.strategy_id)) || String(row.strategy_name ?? "").includes("Net Volume") || String(row.paper_plan_json ?? "").includes("ema-net-volume-pivot-basket-paper-");
+  const netVolumePosition = (row: Trade) => eligible.some(strategy => strategy.strategy_id === row.strategy_id) || ["tf_netvol_ema_rsi_pivot", "tf_netvol_long_term"].includes(String(row.strategy_id)) || String(row.strategy_name ?? "").includes("Net Volume") || String(row.paper_plan_json ?? "").includes("ema-net-volume-pivot-basket-paper-");
   const positions = snapshot?.portfolio.positions.filter(netVolumePosition) ?? [];
   const legacyPositions = snapshot?.portfolio.positions.filter(row => !netVolumePosition(row)) ?? [];
   return (
     <>
       <header className="page-heading"><div><h1>Paper Trading</h1><p>Positions, closed fills and strategy automation.</p></div></header>
-      <section className="panel streak-catalog" aria-label="Net Volume paper strategy">
-        <h2>Net Volume · NIFTY 500</h2>
+      <section className="panel streak-catalog" aria-label={eligible.length > 2 ? "Paper strategy scope" : "Net Volume paper strategy"}>
+        <h2>{eligible.length > 2 ? "All strategies" : "Net Volume"} · NIFTY 500</h2>
         <label htmlFor="paper-strategy">Paper strategy</label>
-        <select id="paper-strategy" value={paperStrategy} disabled={busy || automation?.enabled} onChange={event => setPaperStrategy(event.target.value)}><option value="tf_netvol_ema_rsi_pivot">Short Term NET VOLUME · EMA 20/50 · Monthly Fibonacci</option><option value="tf_netvol_long_term">Long Term NET VOLUME · EMA 50/100 · Yearly Fibonacci</option></select><p className="muted">Stop entries before switching the active strategy. Both strategies share the same two-position account and ₹50,000 trade budget.</p>
-        <p>₹50,000 per trade including entry fees, rounded down to whole shares. No daily trade-count limit; two positions can be funded at once. Daily NIFTY 500 scans feed this paper position window. Targets, stops, fresh quotes, index regime and account limits are checked before each fill. Weekly signals remain available for research.</p>
+        <select id="paper-strategy" value={paperStrategy} disabled={busy || automation?.enabled} onChange={event => setPaperStrategy(event.target.value)}>{eligible.length > 2 && <option value="all">All strategies</option>}{eligible.map(strategy => <option key={strategy.strategy_id} value={strategy.strategy_id}>{strategy.name}</option>)}</select><p className="muted">Stop entries before switching the active strategy. All enabled strategies share the same two-position account and ₹50,000 trade budget.</p>
+        <p>₹50,000 per trade including entry fees, rounded down to whole shares. No daily trade-count limit; two positions can be funded at once. Daily NIFTY 500 scans feed this paper position window. Targets, stops, fresh quotes, strategy-specific filters and account limits are checked before each fill. Weekly signals remain available for research.</p>
         {automation && !automation.enabled && <label><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} /> Confirm the PC executor is stopped and use the Render paper book</label>}
-        <div className="paper-tabs"><button className="button primary" disabled={busy || !startAllowed} onClick={() => void control(true)}>Start Net Volume paper</button><button className="button" disabled={busy || !automation?.enabled} onClick={() => void control(false)}>Stop Net Volume entries</button><button className="button" disabled={busy} onClick={() => void safetyControl("workbench/ema-pivot-basket/jobs", {request_id: crypto.randomUUID(), send_to_paper: true, strategy_id: paperStrategy})}>Scan NIFTY 500 and queue paper</button></div>
+        <div className="paper-tabs"><button className="button primary" disabled={busy || !startAllowed} onClick={() => void control(true)}>Start paper trading</button><button className="button" disabled={busy || !automation?.enabled} onClick={() => void control(false)}>Stop new entries</button><button className="button" disabled={busy} onClick={() => void safetyControl("workbench/ema-pivot-basket/jobs", {request_id: crypto.randomUUID(), send_to_paper: true, strategy_id: paperStrategy})}>Scan NIFTY 500 and queue paper</button></div>
         <p className="muted">Automatic daily scans continue in the background while enabled. Stop blocks new entries; existing positions remain monitored.</p>
       </section>
       <nav className="paper-tabs" aria-label="Paper trading views">
@@ -202,13 +202,13 @@ export default function PaperTools() {
       <section className="execution-banner" aria-label="Paper execution state"><h2>{automation == null ? "Execution status unavailable" : !automation.enabled ? "Paper automation is off" : automation.blockers.length ? "Automation on · new entries are waiting" : "Automation on · monitoring qualifying entries"}</h2><p>Signals, queued candidates and filled positions are separate stages. No new entry is guaranteed until quote, market-hour and account checks pass.</p>{!!automation?.blockers.length && <ul>{automation.blockers.map(reason => <li key={reason}>{explain(reason)}</li>)}</ul>}{automation?.basket_handoff && <p>Basket: {human(automation.basket_handoff.status)} · {automation.basket_handoff.candidate_count ?? 0} candidates · {automation.basket_handoff.opened_count ?? 0} positions opened.</p>}{automation?.basket_handoff?.rejections?.map(row => <p key={row.symbol}><strong>{row.symbol}</strong> · {row.reasons.map(explain).join(" ")}</p>)}</section>
       <section className="panel streak-catalog">
         {view === "positions" && snapshot && <>
-          <section aria-label="Net Volume positions">
-            <h2>Net Volume positions</h2>
-            <Facts label="Net Volume position totals" rows={[["Open Net Volume positions", positions.length], ["Net Volume unrealised P&L", money(positions.reduce((sum, row) => sum + Number(row.unrealized_pnl ?? row.pnl ?? 0), 0))], ["Account lifetime realised P&L", money(snapshot.portfolio.realized_pnl)]]} />
-            {[ ["tf_netvol_ema_rsi_pivot", "Short Term NET VOLUME"], ["tf_netvol_long_term", "Long Term NET VOLUME"] ].map(([id, label]) => <section key={id}><h3>{label}</h3><Trades rows={positions.filter(row => row.strategy_id === id)} closed={false} busy={busy} onClose={row => void closePosition(row)} /></section>)}
+          <section aria-label="Strategy positions">
+            <h2>Strategy positions</h2>
+            <Facts label="Strategy position totals" rows={[["Open Strategy positions", positions.length], ["Strategy unrealised P&L", money(positions.reduce((sum, row) => sum + Number(row.unrealized_pnl ?? row.pnl ?? 0), 0))], ["Account lifetime realised P&L", money(snapshot.portfolio.realized_pnl)]]} />
+            {eligible.map(strategy => <section key={strategy.strategy_id}><h3>{strategy.name}</h3><Trades rows={positions.filter(row => row.strategy_id === strategy.strategy_id)} closed={false} busy={busy} onClose={row => void closePosition(row)} /></section>)}
           </section>
-          {!!positions.filter(row => !["tf_netvol_ema_rsi_pivot", "tf_netvol_long_term"].includes(String(row.strategy_id))).length && <section><h3>Earlier Net Volume positions · saved exits</h3><Trades rows={positions.filter(row => !["tf_netvol_ema_rsi_pivot", "tf_netvol_long_term"].includes(String(row.strategy_id)))} closed={false} busy={busy} onClose={row => void closePosition(row)} /></section>}
-          {!!legacyPositions.length && <details><summary>Existing positions · exits only ({legacyPositions.length})</summary><p>These positions keep their recorded protective exits. New entries use Net Volume only.</p><Trades rows={legacyPositions} closed={false} busy={busy} onClose={row => void closePosition(row)} /></details>}
+          {!!positions.filter(row => !eligible.some(strategy => strategy.strategy_id === row.strategy_id) && !["tf_netvol_ema_rsi_pivot", "tf_netvol_long_term"].includes(String(row.strategy_id))).length && <section><h3>Earlier Strategy positions · saved exits</h3><Trades rows={positions.filter(row => !eligible.some(strategy => strategy.strategy_id === row.strategy_id) && !["tf_netvol_ema_rsi_pivot", "tf_netvol_long_term"].includes(String(row.strategy_id)))} closed={false} busy={busy} onClose={row => void closePosition(row)} /></section>}
+          {!!legacyPositions.length && <details><summary>Existing positions · exits only ({legacyPositions.length})</summary><p>These positions keep their recorded protective exits. New entries use the enabled strategy scope.</p><Trades rows={legacyPositions} closed={false} busy={busy} onClose={row => void closePosition(row)} /></details>}
         </>}
         {view === "reports" && <>
           <label htmlFor="paper-report-period">Trade report period</label>
@@ -261,7 +261,7 @@ export default function PaperTools() {
           </details>}
           <div className="paper-tabs">
             <button type="button" className="button primary" disabled={busy || !startAllowed || !eligible.length}
-              onClick={() => void control(true)}>Start Net Volume paper</button>
+              onClick={() => void control(true)}>Start paper trading</button>
             <button type="button" className="button" disabled={busy || !startAllowed} onClick={() => void control(true)}>Start Net Volume scope</button>
             <button type="button" className="button" disabled={busy} onClick={() => void control(false)}>Stop paper automation</button>
             <button type="button" className="button" disabled={busy || readiness?.kill_switch === true} onClick={() => void safetyControl("paper/kill-switch", { enabled: true })}>Activate kill switch</button>

@@ -17,7 +17,8 @@ def test_classic_report_resets_stale_strategy_and_tracks_both_horizons():
     app.session_state["stock_report_horizon"] = "Short Term"
     app.run(timeout=20)
     assert not app.exception
-    assert app.selectbox[0].options == ["Short Term NET VOLUME"]
+    assert "Short Term NET VOLUME" in app.selectbox[0].options
+    assert "ADX Trend Pullback" in app.selectbox[0].options
     assert app.selectbox[0].value == "Short Term NET VOLUME"
     app.session_state["stock_report_horizon"] = "Long Term"
     app.run(timeout=20)

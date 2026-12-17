@@ -21,7 +21,10 @@ def preview(row, policy):
         raise ValueError("Account policy cannot fund the fixed 50,000 allocation")
     plan = basket_paper_plan.plan_at_fill(
         {
-            "policy_version": basket_paper_plan.VERSION,
+            "policy_version": basket_paper_plan.current_version(
+                row.get("strategy_id")
+                or row.get("signal_evidence", {}).get("strategy_id")
+            ),
             "signal_evidence": row["signal_evidence"],
             "planning_costs": costs,
             "planning_budget": budget,

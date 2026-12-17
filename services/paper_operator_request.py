@@ -103,6 +103,7 @@ def _request(raw, now):
         or value["action"]
         not in {
             "start_net_volume_paper",
+            "start_all_strategies_paper",
             "validate_then_start",
             "review_validation",
             "retry_failed_validation",
@@ -221,7 +222,10 @@ async def run_paper_operator_request(
         if auto.get("enabled") is True:
             record("already_enabled", automation_enabled=True)
             return
-        if command["action"] == "start_net_volume_paper":
+        if command["action"] in {
+            "start_net_volume_paper",
+            "start_all_strategies_paper",
+        }:
             from scanner.netvol_ema_rsi_pivot import STRATEGY_ID
 
             required = {
@@ -240,16 +244,26 @@ async def run_paper_operator_request(
             if missing:
                 record("net_volume_start_blocked", failed_checks=missing)
                 return
+            from scanner.paper_scope import ALL_IDS, all_enabled
+
+            start_all = command["action"] == "start_all_strategies_paper"
+            if start_all and not all_enabled():
+                record("all_strategy_scope_not_enabled")
+                return
             automation.configure(
                 True,
                 universe="NIFTY 500",
                 symbols=None,
-                strategy_ids=[STRATEGY_ID],
+                strategy_ids=sorted(ALL_IDS) if start_all else [STRATEGY_ID],
                 admission_mode="net_volume",
                 confirm_render_executor=True,
                 expected_control_generation=generation,
             )
-            record("net_volume_started", automation_enabled=True)
+            record(
+                "all_strategies_started" if start_all else "net_volume_started",
+                automation_enabled=True,
+                target_strategy_count=len(ALL_IDS) if start_all else 1,
+            )
             return
         request = {
             "universes": [scope["universe"]],

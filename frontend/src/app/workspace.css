@@ -393,7 +393,7 @@ select option {background:var(--surface);color:var(--text)}
 
 .chart-level-prices {display:flex;flex-wrap:wrap;gap:8px 18px;margin:8px 0;font-size:15px;font-weight:750;font-variant-numeric:tabular-nums}
 
-.streak-catalog {display:grid;gap:12px;padding:clamp(14px,3vw,26px)}
+.streak-catalog {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:clamp(14px,3vw,26px)}
 .streak-catalog select {width:100%;max-width:38rem;min-width:0}
 .streak-catalog article {min-width:0;overflow-wrap:anywhere}
 .streak-catalog article p {margin:6px 0 14px}

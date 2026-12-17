@@ -890,7 +890,9 @@ def list_strategies(
             continue
         if source_key and source_key != item.source.lower():
             continue
-        rows.append(item.to_dict())
+        from scanner.paper_scope import definition
+
+        rows.append(definition(item.to_dict()))
     return rows
 
 
@@ -899,7 +901,9 @@ def get_strategy(strategy_id: str) -> dict[str, Any]:
     item = _BY_ID.get(key)
     if item is None:
         raise KeyError(f"unknown strategy_id: {strategy_id}")
-    return item.to_dict()
+    from scanner.paper_scope import definition
+
+    return definition(item.to_dict())
 
 
 def list_scanner_choices(*, mode=None):
@@ -928,7 +932,7 @@ def registry_readiness() -> dict[str, Any]:
             for item in STRATEGIES
         ),
         "template_strategies": templates,
-        "paper_eligible_strategies": sum(1 for item in STRATEGIES if item.paper_eligible),
+        "paper_eligible_strategies": sum(1 for item in list_strategies() if item["paper_eligible"]),
         "required_indicators": required,
         "execution_wiring": "R72.5.6_restart_safe_strategy_paper",
         "paper_execution_wiring": "explicit_validation_plus_R67.2_gate",

@@ -26,9 +26,15 @@ class BasketJobRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     request_id: UUID
     send_to_paper: StrictBool = False
-    strategy_id: Literal["tf_netvol_ema_rsi_pivot", "tf_netvol_long_term"] = (
-        "tf_netvol_ema_rsi_pivot"
-    )
+    strategy_id: Literal[
+        "tf_netvol_ema_rsi_pivot",
+        "tf_netvol_long_term",
+        "tf_adx_trend_pullback",
+        "tf_macd_momentum_turn",
+        "tf_donchian_breakout",
+        "tf_pivot_reversal",
+        "all",
+    ] = "tf_netvol_ema_rsi_pivot"
 
 
 class BasketJobControl(BaseModel):
@@ -107,7 +113,15 @@ def workbench_router(technical_getter, *, quote_getter=None, paper_auto_getter=N
                 if status == "production"
                 else "PAPER"
                 if definition["paper_eligible"]
-                and (active(key) or status == "staged_paper_execution")
+                and (
+                    active(key)
+                    or status
+                    in {
+                        "staged_paper_execution",
+                        "dedicated_paper",
+                        "owner_enabled_paper",
+                    }
+                )
                 else "RESEARCH"
             )
             horizons = choices.get(key, [])
@@ -217,10 +231,18 @@ def workbench_router(technical_getter, *, quote_getter=None, paper_auto_getter=N
     @router.get("/ema-pivot-basket")
     def basket_scope(
         strategy_id: Literal[
-            "tf_netvol_ema_rsi_pivot", "tf_netvol_long_term"
+            "tf_netvol_ema_rsi_pivot",
+            "tf_netvol_long_term",
+            "tf_adx_trend_pullback",
+            "tf_macd_momentum_turn",
+            "tf_donchian_breakout",
+            "tf_pivot_reversal",
+            "all",
         ] = "tf_netvol_ema_rsi_pivot",
     ):
-        from services.basket_paper_plan import VERSION as basket_version
+        from services.basket_paper_plan import scope_version
+
+        basket_version = scope_version()
         from services.ema_pivot_basket import BATCH_SIZE, UNIVERSE, snapshot
         from services.streak_scans import IST, _expected_bar
 
@@ -280,7 +302,13 @@ def workbench_router(technical_getter, *, quote_getter=None, paper_auto_getter=N
         run_id: Annotated[str | None, Query(pattern=r"^[a-f0-9-]{36}$")] = None,
         send_to_paper: bool = False,
         strategy_id: Literal[
-            "tf_netvol_ema_rsi_pivot", "tf_netvol_long_term"
+            "tf_netvol_ema_rsi_pivot",
+            "tf_netvol_long_term",
+            "tf_adx_trend_pullback",
+            "tf_macd_momentum_turn",
+            "tf_donchian_breakout",
+            "tf_pivot_reversal",
+            "all",
         ] = "tf_netvol_ema_rsi_pivot",
     ):
         from services.basket_paper_handoff import enabled as basket_paper_enabled
@@ -335,7 +363,9 @@ def workbench_router(technical_getter, *, quote_getter=None, paper_auto_getter=N
                 ),
                 None,
             )
-            from services.basket_paper_plan import VERSION as basket_version
+            from services.basket_paper_plan import scope_version
+
+            basket_version = scope_version()
 
             if stored and (
                 stored["scope"].get("basket_policy_version") != basket_version

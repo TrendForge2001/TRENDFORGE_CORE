@@ -1,5 +1,6 @@
 """Versioned paper-only exit rules for the daily EMA/pivot basket."""
 
+from scanner.paper_scope import EXPANSION_IDS
 from scanner.vwma_yearly import entry_plan, participation, stop_conditions
 
 STRATEGY_ID = "tf_ema20_50_yearly_pivot_basket"
@@ -15,7 +16,10 @@ NET_VOLUME_V6 = "ema-net-volume-pivot-basket-paper-v6-nifty500"
 NET_VOLUME_V7 = "ema-net-volume-pivot-basket-paper-v7-fixed-50000"
 NET_VOLUME_V8 = "net-volume-basket-paper-v8-monthly-yearly"
 VERSION = "net-volume-basket-paper-v9-s2-s3-stops"
+EXPANSION_VERSION = "scanner-expansion-paper-v1-fixed-50000"
 FIXED_ALLOCATION = 50_000.0
+
+STRATEGY_IDS |= EXPANSION_IDS
 NET_VOLUME_VERSIONS = {
     NET_VOLUME_V4,
     NET_VOLUME_V5,
@@ -29,6 +33,7 @@ SUPPORTED_VERSIONS = {
     S1_VERSION,
     OPEN_BANDS_VERSION,
     *NET_VOLUME_VERSIONS,
+    EXPANSION_VERSION,
 }
 
 
@@ -137,6 +142,8 @@ def s1_plan_at_fill(source, price):
 
 def plan_at_fill(source, price):
     """Price chooses targets; yearly S1/R1 are never entry eligibility gates."""
+    if source.get("policy_version") == EXPANSION_VERSION:
+        return expansion_plan(source["signal_evidence"], price)
     if source.get("policy_version") in NET_VOLUME_VERSIONS:
         return net_volume_plan(
             source["signal_evidence"], price, source["policy_version"]
@@ -323,6 +330,8 @@ def net_volume_plan(evidence, price, version):
 
 
 def closed_exit(previous, candle, plan):
+    if plan.get("policy_version") == EXPANSION_VERSION:
+        return None  # Static native protective stop and full target.
     if plan.get("policy_version") in NET_VOLUME_VERSIONS:
         from scanner.netvol_ema_rsi_pivot import distribution_exit
 
@@ -376,3 +385,47 @@ def closed_exit(previous, candle, plan):
             ]
             plan["stoploss"] = max([plan["stoploss"], *cleared])
     return None
+
+
+def current_version(strategy_id):
+    return EXPANSION_VERSION if strategy_id in EXPANSION_IDS else VERSION
+
+
+def scope_version():
+    from scanner.paper_scope import all_enabled
+
+    return EXPANSION_VERSION if all_enabled() else VERSION
+
+
+def expansion_plan(evidence, price):
+    from scanner import expansion_setups as rules
+
+    key = evidence["strategy_id"]
+    if key not in EXPANSION_IDS:
+        raise ValueError("Unsupported paper strategy")
+    signal = rules.evaluate(evidence["previous"], evidence["row"], key, 0.05)
+    if signal["signal"] != "BUY":
+        raise ValueError("Recorded completed candle does not qualify")
+    plan = rules.plan(evidence["row"], key, price, 0.05)
+    if not plan:
+        raise ValueError("Actual fill invalidates native stop or target")
+    return {
+        **plan,
+        "strategy_id": key,
+        "signal_evidence": evidence,
+        "policy_version": EXPANSION_VERSION,
+        "mode": "swing",
+        "side": "LONG",
+        "direction": 1,
+        "annual": False,
+        "partial_exits": False,
+        "trailing": False,
+        "partial_taken": False,
+        "last_candle_at": None,
+        "entry_order_type": "MARKET_QUOTE",
+        "initial_stop": plan["stoploss"],
+        "initial_stoploss": plan["stoploss"],
+        "capital_fraction_cap": 0.5,
+        "position_sizing": "fixed_capital",
+        "fixed_allocation": FIXED_ALLOCATION,
+    }

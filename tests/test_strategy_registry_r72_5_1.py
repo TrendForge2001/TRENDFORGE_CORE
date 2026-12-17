@@ -14,11 +14,11 @@ from scanner.strategy_registry import (
 def test_registry_has_unique_ids_and_expected_sources():
     ids = [item.strategy_id for item in STRATEGIES]
     assert len(ids) == len(set(ids))
-    assert len(ids) == 2
+    assert len(ids) == 6
     readiness = registry_readiness()
     assert readiness["version"] == REGISTRY_VERSION
     assert readiness["user_notebook_strategies"] == 0
-    assert readiness["user_analysis_strategies"] == 2
+    assert readiness["user_analysis_strategies"] == 6
     assert readiness["research_ema_pivot_scanners"] == 0
     assert readiness["paper_eligible_strategies"] == 2
     assert readiness["intraday_short_strategies"] == 0

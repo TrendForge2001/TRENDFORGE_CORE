@@ -106,7 +106,7 @@ def deliver(repository, auto_entry, quotes, *, now, stopped_at, guard, scanner):
     session = _expected_bar(now, "1d").date().isoformat()
     blocked = (
         "basket_rules_changed_rescan_required"
-        if scope.get("basket_policy_version") != basket_paper_plan.VERSION
+        if scope.get("basket_policy_version") != basket_paper_plan.scope_version()
         or scope.get("universe") != "NIFTY 500"
         else "signal_expired"
         if session != scope["candle_at"]
@@ -120,7 +120,10 @@ def deliver(repository, auto_entry, quotes, *, now, stopped_at, guard, scanner):
         repository.claim_state(key, "basket_paper_receipt", {"status": blocked})
         return
 
-    blocked = nifty_regime_blocker(scanner, now)
+    from scanner.paper_scope import NET_VOLUME_IDS
+
+    is_netvol = scope.get("strategy_id", "tf_netvol_ema_rsi_pivot") in NET_VOLUME_IDS
+    blocked = nifty_regime_blocker(scanner, now) if is_netvol else None
     if blocked:
         repository.claim_state(key, "basket_paper_receipt", {"status": blocked})
         return
@@ -137,6 +140,13 @@ def deliver(repository, auto_entry, quotes, *, now, stopped_at, guard, scanner):
         fresh, _ = quotes.prices_with_failures(instruments, now=now)
     eligible = []
     skipped = []
+
+    mixed_regime = (
+        nifty_regime_blocker(scanner, now)
+        if not is_netvol
+        and any(row.get("strategy_id") in NET_VOLUME_IDS for row in candidates)
+        else None
+    )
     for row, instrument in zip(candidates, instruments, strict=True):
         quote = fresh.get(instrument)
         if quote is None:
@@ -144,7 +154,15 @@ def deliver(repository, auto_entry, quotes, *, now, stopped_at, guard, scanner):
                 {"symbol": row["symbol"], "reasons": ["fresh_kite_quote_unavailable"]}
             )
             continue
-        if quote["last_price"] < MIN_PAPER_ENTRY:
+        row_strategy = row.get("strategy_id") or row["signal_evidence"].get(
+            "strategy_id", "tf_netvol_ema_rsi_pivot"
+        )
+        if row_strategy in NET_VOLUME_IDS and not is_netvol:
+            reason = mixed_regime
+            if reason:
+                skipped.append({"symbol": row["symbol"], "reasons": [reason]})
+                continue
+        if row_strategy in NET_VOLUME_IDS and quote["last_price"] < MIN_PAPER_ENTRY:
             skipped.append(
                 {"symbol": row["symbol"], "reasons": ["entry_below_100_inr"]}
             )
@@ -152,7 +170,7 @@ def deliver(repository, auto_entry, quotes, *, now, stopped_at, guard, scanner):
         try:
             plan = basket_paper_plan.plan_at_fill(
                 {
-                    "policy_version": basket_paper_plan.VERSION,
+                    "policy_version": basket_paper_plan.current_version(row_strategy),
                     "signal_evidence": row["signal_evidence"],
                 },
                 quote["last_price"],
@@ -169,9 +187,9 @@ def deliver(repository, auto_entry, quotes, *, now, stopped_at, guard, scanner):
             {
                 "symbol": row["symbol"],
                 "strategy_id": plan["strategy_id"],
-                "strategy_name": "Long Term NET VOLUME"
-                if plan["strategy_id"] == "tf_netvol_long_term"
-                else "Short Term NET VOLUME",
+                "strategy_name": __import__(
+                    "scanner.strategy_registry", fromlist=["get_strategy"]
+                ).get_strategy(plan["strategy_id"])["name"],
                 "strategy_source": "strategy_basket",
                 "source_scan_run_id": run["id"],
                 "entry_bar_at": scope["candle_at"],

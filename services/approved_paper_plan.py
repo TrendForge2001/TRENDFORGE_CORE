@@ -45,7 +45,7 @@ def validate(key, plan, *, entry, stop, target, mode, restoring=False):
     from services.approved_admission import economics
 
     is_basket = key in basket.STRATEGY_IDS
-    current_version = basket.VERSION if is_basket else rules.VERSION
+    current_version = basket.current_version(key) if is_basket else rules.VERSION
     if not restoring and (
         not isinstance(plan, dict) or plan.get("policy_version") != current_version
     ):
@@ -185,11 +185,9 @@ def observe_opening(runtime, symbol, previous, current):
             return plan["pending_exit_reason"]
         if pd.Timestamp(current.name).date() < pd.Timestamp(position.entry_at).date():
             return None
-        if plan.get(
-            "policy_version"
-        ) not in basket.NET_VOLUME_VERSIONS and rules.opening_exit(
-            previous, current, plan
-        ):
+        if plan.get("policy_version") not in (
+            basket.NET_VOLUME_VERSIONS | {basket.EXPANSION_VERSION}
+        ) and rules.opening_exit(previous, current, plan):
             plan["pending_exit_reason"] = "RSI_GAP_OPEN_EXIT"
             runtime.trades.update_paper_plan(
                 runtime._trade_ids[symbol], plan, position.stoploss

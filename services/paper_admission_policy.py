@@ -184,6 +184,12 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
         plan.get("strategy_id") in BASKET_IDS
         and plan.get("policy_version") == NETVOL_BASKET_VERSION
     )
+    from services.basket_paper_plan import EXPANSION_IDS, EXPANSION_VERSION
+
+    fixed_basket = netvol_basket or (
+        plan.get("strategy_id") in EXPANSION_IDS
+        and plan.get("policy_version") == EXPANSION_VERSION
+    )
     if netvol_basket:
         from scanner.netvol_ema_rsi_pivot import MIN_PAPER_ENTRY
 
@@ -201,7 +207,7 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
     if risk <= 0:
         reasons.append("stoploss_invalid")
     elif (
-        not (equal_basket or netvol_basket)
+        not (equal_basket or fixed_basket)
         and reward_risk is not None
         and reward_risk + 1e-6 < policy["minimum_rr"]
     ):
@@ -255,9 +261,9 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
         policy["capital"] * policy["max_capital_per_trade_percent"] / 100,
         allocation if allocation is not None else available,
     )
-    if equal_basket or netvol_basket:
+    if equal_basket or fixed_basket:
         budget = min(budget, policy["capital"] * 0.5)
-    if netvol_basket:
+    if fixed_basket:
         from services.basket_paper_plan import FIXED_ALLOCATION
 
         if budget + 1e-6 < FIXED_ALLOCATION:
@@ -267,7 +273,7 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
     reference_cost = sign * (entry - reference_fill) + execution_costs.fee(
         entry + reference_fill, 1, costs
     )
-    if (gemini or netvol_basket) and plan.get("sizing_distance"):
+    if (gemini or fixed_basket) and plan.get("sizing_distance"):
         reference_cost = max(
             plan["sizing_distance"], sign * (entry - reference_fill)
         ) + execution_costs.fee(entry + reference_fill, 1, costs)
@@ -288,7 +294,7 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
         if entry > 0 and reference_cost > 0
         else 0
     )
-    if (equal_basket or netvol_basket) and entry > 0 and reference_cost > 0:
+    if (equal_basket or fixed_basket) and entry > 0 and reference_cost > 0:
         quantity = max(
             0, math.floor(budget / (entry + execution_costs.fee(entry, 1, costs)))
         )
@@ -321,7 +327,7 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
         "quantity": quantity,
         "reward_risk": reward_risk,
         "risk_budget": risk_budget,
-        "risk_sizing_applied": not (equal_basket or netvol_basket),
+        "risk_sizing_applied": not (equal_basket or fixed_basket),
         "allocation_budget": budget,
         "remaining_entry_capital": available,
         "policy_hash": fingerprint(policy),

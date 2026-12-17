@@ -222,7 +222,7 @@ class PaperTradingService:
             if risk <= 0 or reward / risk < checker.minimum_rr:
                 raise ValueError("PC paper entry has invalid stop or reward/risk")
         allowed_quantity, _, _ = checker._quantity(price, stop)
-        from services.basket_paper_plan import FIXED_ALLOCATION
+        from services.basket_paper_plan import EXPANSION_VERSION, FIXED_ALLOCATION
         from services.basket_paper_plan import STRATEGY_IDS as basket_ids
         from services.basket_paper_plan import VERSION as basket_version
 
@@ -231,7 +231,7 @@ class PaperTradingService:
         if (
             isinstance(plan, dict)
             and getattr(order, "strategy_id", None) in basket_ids
-            and plan.get("policy_version") == basket_version
+            and plan.get("policy_version") in {basket_version, EXPANSION_VERSION}
         ):
             from services.approved_admission import economics
 

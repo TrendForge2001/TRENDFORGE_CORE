@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from api.app import create_app
 from scanner.ema_pivot_setups import EMA_PIVOT_SETUPS
 from scanner.multi_strategy_engine import MultiStrategyEngine
+from scanner.paper_scope import ALL_IDS, EXPANSION_IDS
 from scanner.strategy_registry import get_strategy, list_strategies
 from scanner.workspace_strategies import strategy_choices
 from services.technical_trading_service import TechnicalTradingService
@@ -37,7 +38,7 @@ PAUSED = {
     or key.startswith("tf_ema9_26_")
     or "_bearish_" in key
 }
-EXPECTED = {"tf_netvol_ema_rsi_pivot", "tf_netvol_long_term"}
+EXPECTED = set(ALL_IDS)
 RETIRED = {
     "tf_intraday_ema20_50_rsi_volume",
     "tf_intraday_supertrend_vwap_pivots",
@@ -58,11 +59,12 @@ RETIRED = {
 def test_catalog_and_every_workspace_selector_expose_only_the_source_six():
     assert {row["strategy_id"] for row in list_strategies()} == EXPECTED
     choices = [strategy_choices(mode) for mode in ["intraday", "swing", "positional"]]
-    assert [len(choice) for choice in choices] == [0, 2, 2]
+    assert [len(choice) for choice in choices] == [0, 6, 2]
     assert {value for choice in choices for value in choice.values()} == EXPECTED
     assert list_strategies(source="template") == []
     health = MultiStrategyEngine().readiness()
-    assert set(health["executable_strategy_ids"]) == EXPECTED
+    assert set(health["executable_strategy_ids"]) == EXPECTED - EXPANSION_IDS
+    # Expansion rules execute through their dedicated native scanner/engine.
     assert health["review_required_strategy_ids"] == []
     for strategy_id in health["review_required_strategy_ids"]:
         assert get_strategy(strategy_id)["paper_eligible"] is False

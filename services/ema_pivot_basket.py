@@ -31,6 +31,43 @@ def snapshot(catalog):
 
 
 def evaluate(bars, *, strategy_id=netvol.STRATEGY_ID):
+    from scanner.paper_scope import ALL_IDS, EXPANSION_IDS, all_enabled
+
+    if strategy_id == "all":
+        if not all_enabled():
+            raise ValueError("All-strategy paper scope is not enabled")
+        variants = []
+        for key in sorted(ALL_IDS):
+            try:
+                variants.append(evaluate(bars, strategy_id=key))
+            except (ValueError, TypeError, KeyError):
+                variants.append(
+                    {
+                        "strategy_id": key,
+                        "status": "unavailable",
+                        "reason": "Completed indicator evidence unavailable",
+                    }
+                )
+        candidates = [item for item in variants if item.get("status") == "candidate"]
+        primary = (
+            max(candidates, key=lambda item: item["first_target_r"])
+            if candidates
+            else variants[0]
+        )
+        return {
+            **primary,
+            "strategy_candidates": candidates,
+            "strategy_evaluations": [
+                {
+                    "strategy_id": key,
+                    "status": item["status"],
+                    "reason": item.get("reason"),
+                }
+                for key, item in zip(sorted(ALL_IDS), variants, strict=True)
+            ],
+        }
+    if strategy_id in EXPANSION_IDS:
+        return evaluate_expansion(bars, strategy_id)
     fast_span, slow_span, period = netvol.parameters(strategy_id)
     period_name = "yearly" if period == "YEAR" else "monthly"
     if len(bars) < slow_span:
@@ -186,6 +223,10 @@ def scan_batch(
                     "Latest completed daily candle or valid OHLCV unavailable"
                 )
             result = evaluate(bars, strategy_id=strategy_id)
+            if result.get("strategy_candidates"):
+                result["strategy_candidates"] = [
+                    {"symbol": symbol, **item} for item in result["strategy_candidates"]
+                ]
         except Exception:
             result = {
                 "status": "unavailable",
@@ -242,7 +283,16 @@ def save_batch(database, saved, run_id, scope, offset, rows):
             record["paper"] = {
                 "id": run["id"],
                 "scope": run["scope"],
-                "rows": [row for row in run["rows"] if row["status"] == "candidate"],
+                "rows": [
+                    candidate
+                    for row in run["rows"]
+                    for candidate in (
+                        row.get("strategy_candidates")
+                        if "strategy_candidates" in row
+                        else [row]
+                    )
+                    if candidate["status"] == "candidate"
+                ],
                 "evaluated": sum(row["status"] != "unavailable" for row in run["rows"]),
             }
     database.execute(
@@ -252,3 +302,59 @@ def save_batch(database, saved, run_id, scope, offset, rows):
         (BASKET_KEY, json.dumps(record, allow_nan=False)),
     )
     return record
+
+
+def evaluate_expansion(bars, strategy_id):
+    from scanner import expansion_setups as rules
+
+    if len(bars) < 60:
+        return {
+            "strategy_id": strategy_id,
+            "status": "unavailable",
+            "reason": "Daily indicator warm-up incomplete",
+        }
+    frame = rules.prepare(bars, strategy_id)
+    current, prior = frame.iloc[-1], frame.iloc[-2]
+    result = rules.evaluate(prior, current, strategy_id, 0.05)
+    checks = result["checks"]
+    if result["signal"] != "BUY":
+        return {
+            "strategy_id": strategy_id,
+            "status": "wait" if checks["native_indicator_warmup"] else "unavailable",
+            "signal_close": number(current["close"]),
+            "reason": ", ".join(key for key, passed in checks.items() if not passed),
+        }
+    plan = result["entry_plan"]
+    values = {
+        key: number(current.get(key))
+        for key in (
+            *rules.SETUPS[strategy_id][1],
+            "open",
+            "high",
+            "low",
+            "close",
+            "volume",
+        )
+    }
+    # Candlestick flags must retain a JSON-native Boolean in the frozen evidence.
+    for key in ("HAMMER", "BULLISH_ENGULFING"):
+        if key in values:
+            values[key] = bool(current[key])
+    return {
+        "strategy_id": strategy_id,
+        "status": "candidate",
+        "signal_close": values["close"],
+        "entry": values["close"],
+        "exit": plan["target2"],
+        "final_exit": plan["target2"],
+        "stop_reference": plan["stoploss"],
+        "first_target_r": plan["reward_risk"],
+        "signal_evidence": {
+            "strategy_id": strategy_id,
+            "row": values,
+            "previous": {
+                key: number(prior.get(key))
+                for key in (*rules.SETUPS[strategy_id][1], "close")
+            },
+        },
+    }
