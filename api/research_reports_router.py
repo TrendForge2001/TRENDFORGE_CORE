@@ -54,14 +54,32 @@ def research_reports_router(
         ):
             raise HTTPException(422, "Backtest parameters require a backtest")
         if payload.keys() & overrides:
+            from backtest.expansion_risk_profile import RISK_SIZED
             from scanner.approved_strategies import active
 
             if not all(
-                active(key) for key in (request.strategy_ids or [request.strategy_id])
+                active(key) or key in RISK_SIZED
+                for key in (request.strategy_ids or [request.strategy_id])
             ):
                 raise HTTPException(
                     422, "Account overrides require an approved horizon strategy"
                 )
+            if (
+                request.max_positions is not None
+                and request.max_positions > 3
+                and not all(
+                    key in RISK_SIZED
+                    for key in (request.strategy_ids or [request.strategy_id])
+                )
+            ):
+                raise HTTPException(
+                    422, "Five positions are limited to risk-sized research"
+                )
+            if request.move_stop_after_partial is not None and any(
+                key in RISK_SIZED
+                for key in (request.strategy_ids or [request.strategy_id])
+            ):
+                raise HTTPException(422, "This research profile has no partial exits")
             if request.move_stop_after_partial is not None and request.horizon not in {
                 "medium_term",
                 "long_term",

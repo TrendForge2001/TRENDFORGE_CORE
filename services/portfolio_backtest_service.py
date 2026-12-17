@@ -51,6 +51,7 @@ class PortfolioBacktestService:
         max_positions=None,
         move_stop_after_partial=None,
     ) -> dict:
+        from backtest import expansion_risk_profile as research
         from scanner import expansion_setups as expansion
         from scanner.annual_exit_policy import AFFECTED
         from scanner.approved_strategies import (
@@ -70,7 +71,8 @@ class PortfolioBacktestService:
 
         net_volume = strategy_id in NETVOL_IDS
         expansion_research = strategy_id in expansion.SETUPS
-        fixed_budget_research = net_volume or expansion_research
+        risk_research = strategy_id in research.RISK_SIZED
+        fixed_budget_research = (net_volume or expansion_research) and not risk_research
         approved = active(strategy_id)
         overrides = {
             key: value
@@ -82,7 +84,9 @@ class PortfolioBacktestService:
             }.items()
             if value is not None
         }
-        if overrides and not approved:
+        if (overrides and not (approved or risk_research)) or (
+            risk_research and move_stop_after_partial is not None
+        ):
             raise TechnicalTradingValidationError(
                 "Account overrides require an approved horizon strategy"
             )
@@ -163,7 +167,7 @@ class PortfolioBacktestService:
         scratch = os.getenv("TRENDFORGE_RESEARCH_SCRATCH_DIR")
         replay = (
             DiskIndicatorRows(scratch)
-            if (approved or fixed_budget_research) and scratch
+            if (approved or net_volume or expansion_research) and scratch
             else None
         )
         fetch_size = 1 if replay else SCAN_BATCH_SIZE
@@ -236,6 +240,10 @@ class PortfolioBacktestService:
                         from services.research_history import cutoff
 
                         frame = expansion.prepare(completed, strategy_id)
+                        if risk_research:
+                            from indicators.volatility import VolatilityIndicators
+
+                            frame = VolatilityIndicators.add_atr(frame)
                         frame = frame.loc[frame.index >= cutoff(local_now(now), period)]
                         required = {
                             "open",
@@ -244,6 +252,7 @@ class PortfolioBacktestService:
                             "close",
                             "volume",
                             *expansion.SETUPS[strategy_id][1],
+                            *(["ATR"] if risk_research else []),
                         }
                     elif vwma_yearly:
                         from scanner.vwma_yearly import prepare_daily
@@ -397,6 +406,8 @@ class PortfolioBacktestService:
                         **overrides,
                     }
                     if approved
+                    else overrides
+                    if risk_research
                     else {}
                 ),
             )
@@ -450,10 +461,14 @@ class PortfolioBacktestService:
             result["parameters"].update(
                 strategy_version=engine.VERSION,
                 risk_fraction=0.005,
-                stop_is_resting_order=True,
+                stop_is_resting_order=strategy_id != expansion.PIVOT,
                 partial_exits=False,
                 entry_fill="next_observed_session_open_plus_slippage",
-                same_bar_priority="stop_before_target",
+                same_bar_priority=(
+                    "standing_target_then_daily_close_confirmation"
+                    if strategy_id == expansion.PIVOT
+                    else "stop_before_target"
+                ),
             )
         if fixed_budget_research:
             from scanner.strategy_registry import REGISTRY_VERSION
@@ -473,6 +488,19 @@ class PortfolioBacktestService:
                     else "research_only_no_paper_admission"
                 ),
                 ranking="completed_signal_score_desc_symbol_asc",
+            )
+        if expansion_research:
+            result["parameters"].update(research.settings(strategy_id))
+        if risk_research:
+            from scanner.strategy_registry import REGISTRY_VERSION
+
+            result["registry_version"] = REGISTRY_VERSION
+            result["parameters"].update(
+                initial_capital=metrics["initial_capital"],
+                deployment_limit=metrics["initial_capital"],
+                allocation="risk_based_integer_shares_including_fees_and_stop_slippage",
+                account_scope="one_shared_account",
+                paper_parity="research_only_no_paper_admission",
             )
         if net_volume:
             result["engine"] = {
@@ -655,7 +683,7 @@ class PortfolioBacktestService:
             kind="backtest",
             horizon=report_horizon,
             stock_list=report_stock_list,
-            historical=bool(overrides) or fixed_budget_research,
+            historical=bool(overrides) or fixed_budget_research or risk_research,
         )
         service.repository.save(
             {

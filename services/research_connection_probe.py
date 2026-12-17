@@ -32,6 +32,99 @@ def claim(identifier):
         )
 
 
+def probe_payload():
+    raw = os.getenv("TRENDFORGE_RESEARCH_PROBE_STRATEGY_IDS", "").strip()
+    if not raw:
+        return dict(
+            symbols=["SBIN"],
+            strategy_id="tf_netvol_ema_rsi_pivot",
+            horizon="short_term",
+            stock_list="NIFTY 500",
+            period="2y",
+        )
+    from backtest.expansion_risk_profile import RISK_SIZED
+    from providers.nse_broad_market_constituents import (
+        INDEX_CONFIGS,
+        NSEBroadMarketConstituentProvider,
+    )
+
+    keys = list(dict.fromkeys(raw.split(",")))
+    if not keys or not set(keys) <= RISK_SIZED:
+        raise ValueError("Only the requested risk research strategies are supported")
+    name = os.getenv("TRENDFORGE_RESEARCH_PROBE_STOCK_LIST", "NIFTY TOTAL MARKET")
+    if name != "NIFTY TOTAL MARKET":
+        raise ValueError("The risk comparison requires the full Total Market universe")
+    membership = NSEBroadMarketConstituentProvider().load(name)
+    symbols = list(dict.fromkeys(row["symbol"] for row in membership["members"]))
+    config = INDEX_CONFIGS[name]
+    if not config.minimum_count <= len(symbols) <= config.maximum_count:
+        raise ValueError("Incomplete official universe")
+    return dict(
+        symbols=symbols,
+        strategy_id=keys[0],
+        strategy_ids=keys,
+        horizon="short_term",
+        stock_list=name,
+        period="2y",
+        risk_fraction=0.01,
+        max_positions=5,
+    )
+
+
+async def log_comparison(client, origin, batch_id):
+    response = await client.get(origin + f"/reports/batches/{batch_id}/workbench")
+    response.raise_for_status()
+    manifest = response.json().get("report") or {}
+    for row in manifest.get("rows", [])[:2]:
+        child_id = row.get("batch_id", "")
+        if not re.fullmatch(re.escape(batch_id) + r"-p[0-9]{3}", child_id):
+            continue
+        child = await client.get(
+            origin + f"/reports/batches/{child_id}/workbench",
+            params={"metadata_only": "true"},
+        )
+        child.raise_for_status()
+        report = child.json().get("report") or {}
+        metrics = report.get("metrics") or {}
+        parameters = report.get("parameters") or {}
+        LOG.warning(
+            "research_risk_comparison %s",
+            json.dumps(
+                dict(
+                    batch_id=child_id,
+                    strategy_id=row.get("strategy_id"),
+                    metrics={
+                        key: metrics.get(key)
+                        for key in (
+                            "total_trades",
+                            "net_profit",
+                            "return_pct",
+                            "max_drawdown_pct",
+                            "profit_factor",
+                            "transaction_costs",
+                            "slippage_impact_estimate",
+                            "max_observed_positions",
+                        )
+                    },
+                    parameters={
+                        key: parameters.get(key)
+                        for key in (
+                            "strategy_version",
+                            "max_positions",
+                            "risk_fraction",
+                            "max_position_fraction",
+                            "max_sl_dist_pct",
+                            "atr_multiplier",
+                        )
+                    },
+                    rejection_counts=report.get("rejection_counts", {}),
+                    orders_submitted=0,
+                ),
+                sort_keys=True,
+            ),
+        )
+
+
 async def run(identifier):
     try:
         origin, key = destination()
@@ -57,13 +150,7 @@ async def run(identifier):
 
             if sync_enabled():
                 await sync_session(client, origin, key)
-            payload = dict(
-                symbols=["SBIN"],
-                strategy_id="tf_netvol_ema_rsi_pivot",
-                horizon="short_term",
-                stock_list="NIFTY 500",
-                period="2y",
-            )
+            payload = await asyncio.to_thread(probe_payload)
             response = await client.post(origin + "/reports/backtest", json=payload)
             if response.status_code != 202:
                 LOG.warning(
@@ -78,19 +165,26 @@ async def run(identifier):
                 "research_connection_probe status=queued batch=%s orders_submitted=0",
                 batch_id,
             )
-            for _ in range(300):
+            for attempt in range(1200):
                 result = await client.get(
                     origin + f"/reports/batches/{batch_id}/workbench",
                     params={"metadata_only": "true"},
                 )
                 result.raise_for_status()
                 status = result.json().get("status")
+                if attempt % 30 == 0:
+                    LOG.warning(
+                        "research_connection_probe status=%s batch=%s", status, batch_id
+                    )
+
                 if status in {"failed", "cancelled"}:
                     LOG.warning(
                         "research_connection_probe status=%s batch=%s", status, batch_id
                     )
                     return
                 if status == "completed":
+                    if os.getenv("TRENDFORGE_RESEARCH_PROBE_STRATEGY_IDS", "").strip():
+                        await log_comparison(client, origin, batch_id)
                     async with client.stream(
                         "GET", origin + f"/reports/batches/{batch_id}/report.csv"
                     ) as download:

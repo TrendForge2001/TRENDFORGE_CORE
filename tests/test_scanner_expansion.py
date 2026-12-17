@@ -58,6 +58,7 @@ def test_expansion_is_research_only_and_backtests_next_open(key, previous, value
         "low": 109,
         "close": 111,
         "volume": 120,
+        "ATR": 3,
         **values,
     }
     result = setups.evaluate(previous, signal, key, 0.05)
@@ -85,7 +86,9 @@ def test_expansion_is_research_only_and_backtests_next_open(key, previous, value
     )
     (trade,) = backtest["trades"]
     assert trade["entry_price"] == 112
-    assert trade["exit_reason"] == "STOPLOSS"
+    assert trade["exit_reason"] == (
+        "STRATEGY_TARGET" if key == setups.PIVOT else "STOPLOSS"
+    )
     assert trade["initial_stoploss"] < trade["entry_price"]
 
 
@@ -149,8 +152,9 @@ def test_expansion_runs_through_scanner_and_backtest_export(tmp_path):
         assert result["engine"]["name"] == "ExpansionBacktestEngine"
         assert result["report"]["xlsx_base64"]
         assert result["metrics"]["total_trades"] == 0
-        assert result["parameters"]["max_positions"] == 2
-        assert result["parameters"]["allocation_per_trade"] == 50000
-        assert result["parameters"]["risk_fraction"] is None
+        assert result["parameters"]["max_positions"] == 5
+        assert result["parameters"]["allocation_per_trade"] is None
+        assert result["parameters"]["max_position_fraction"] == 0.2
+        assert result["parameters"]["risk_fraction"] == 0.01
     finally:
         repository.close()

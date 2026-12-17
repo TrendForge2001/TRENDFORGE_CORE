@@ -28,6 +28,7 @@ class VwmaYearlyBacktestEngine:
     VERSION = VERSION
     net_volume = False
     fixed_allocation_supported = False
+    position_limit = MAX_POSITIONS
     resting_stop = False
     final_target_reason = "R3_FINAL_TARGET"
 
@@ -62,6 +63,12 @@ class VwmaYearlyBacktestEngine:
             else "conditional_second_support_reference"
         )
 
+    def intrabar_stop(self, strategy_id):
+        return self.resting_stop
+
+    def completed_stop_exit(self, strategy_id, row, position):
+        return None
+
     def run(
         self,
         frames,
@@ -79,6 +86,8 @@ class VwmaYearlyBacktestEngine:
         disk_rows=None,
         max_positions=MAX_POSITIONS,
         allocation_per_trade=None,
+        risk_fraction=0.005,
+        max_position_fraction=None,
     ):
         from backtest.portfolio_engine import SharedPortfolioEngine
         from scanner.multi_strategy_engine import EvaluationContext, MultiStrategyEngine
@@ -97,8 +106,11 @@ class VwmaYearlyBacktestEngine:
             raise ValueError("Costs and slippage must be between 0 and 1000 bps")
         if tick is None or not 0 < tick <= 100 or capital is None or capital < 1000:
             raise ValueError("Invalid daily research capital or tick size")
-        if type(max_positions) is not int or not 1 <= max_positions <= MAX_POSITIONS:
-            raise ValueError("Choose one to three concurrent positions")
+        if (
+            type(max_positions) is not int
+            or not 1 <= max_positions <= self.position_limit
+        ):
+            raise ValueError("Position count exceeds this research engine limit")
         if allocation_per_trade is not None:
             allocation_per_trade = number(allocation_per_trade)
             if (
@@ -109,6 +121,13 @@ class VwmaYearlyBacktestEngine:
                 raise ValueError(
                     "Fixed allocation requires a supported engine and positive budget"
                 )
+        if number(risk_fraction) is None or not 0 < risk_fraction <= 0.02:
+            raise ValueError("Risk fraction must be above zero and at most 2%")
+        if max_position_fraction is not None and (
+            number(max_position_fraction) is None or not 0 < max_position_fraction <= 1
+        ):
+            raise ValueError("Position fraction must be above zero and at most one")
+        hard_stop = self.intrabar_stop(strategy_id)
         frames = SharedPortfolioEngine.align(frames)
         index = next(iter(frames.values())).index
         rate, slip = costs / 10000, slippage / 10000
@@ -230,10 +249,7 @@ class VwmaYearlyBacktestEngine:
             # Orders based on already completed data precede today's intrabar
             # targets. Current-session RSI must never be used for an open fill.
             for symbol in list(positions):
-                if (
-                    self.resting_stop
-                    and rows[symbol]["open"] <= positions[symbol]["stoploss"]
-                ):
+                if hard_stop and rows[symbol]["open"] <= positions[symbol]["stoploss"]:
                     close_position(symbol, rows[symbol]["open"], stamp, "STOPLOSS")
                 elif not self.resting_stop and opening_gap_exit(
                     previous[symbol],
@@ -266,7 +282,7 @@ class VwmaYearlyBacktestEngine:
                 ),
                 key=lambda candidate: (-candidate["score"], candidate["symbol"]),
             )
-            if allocation_per_trade is None:
+            if allocation_per_trade is None and max_position_fraction is None:
                 ranked = ranked[: max(0, max_positions - len(positions))]
             total_score = sum(candidate["score"] for candidate in ranked)
             opening_equity = cash + sum(
@@ -306,14 +322,23 @@ class VwmaYearlyBacktestEngine:
                 budget = (
                     min(allocation_per_trade, cash, available)
                     if allocation_per_trade is not None
+                    else available
+                    if max_position_fraction is not None
                     else available * candidate["score"] / total_score
                 )
-                risk_budget = max(0.0, opening_equity) * 0.005
+                if max_position_fraction is not None:
+                    budget = min(
+                        budget,
+                        min(capital, max(0.0, opening_equity)) * max_position_fraction,
+                    )
+                risk_budget = max(0.0, opening_equity) * risk_fraction
                 reference_risk = (
                     plan.get("sizing_distance", plan["risk_per_share"])
                     + fill * rate
                     + plan["stoploss"] * rate
                 )
+                if max_position_fraction is not None:
+                    reference_risk += plan["stoploss"] * slip * (1 - rate)
                 quantity = min(
                     math.floor(budget / (fill * (1 + rate))),
                     math.floor(risk_budget / reference_risk)
@@ -351,7 +376,7 @@ class VwmaYearlyBacktestEngine:
                     "stoploss": plan["stoploss"],
                     "initial_stoploss": plan["stoploss"],
                     "initial_stop_derivation": self.stop_derivation(strategy_id),
-                    "stop_is_resting_order": self.resting_stop,
+                    "stop_is_resting_order": hard_stop,
                     "partial_target": plan["partial_target"],
                     "second_target": plan["second_target"],
                     "target": plan["target2"],
@@ -365,7 +390,7 @@ class VwmaYearlyBacktestEngine:
                     else None,
                     "allocation_per_trade": allocation_per_trade,
                     "planned_initial_risk": quantity * reference_risk,
-                    "sizing_reference_is_conditional": not self.resting_stop,
+                    "sizing_reference_is_conditional": not hard_stop,
                     "partial_taken": False,
                     "post_partial_stop": plan.get("post_partial_stop"),
                     "stop_reference_history": [],
@@ -374,7 +399,10 @@ class VwmaYearlyBacktestEngine:
                     "technical_evidence": candidate["checks"],
                 }
                 positions[symbol] = position
-                if allocation_per_trade is not None:
+                if (
+                    allocation_per_trade is not None
+                    or max_position_fraction is not None
+                ):
                     available = max(0.0, available - spent)
                 allocations.append(
                     {
@@ -400,7 +428,7 @@ class VwmaYearlyBacktestEngine:
                 if mode == "intraday" and (stamp.hour, stamp.minute) >= (15, 0):
                     close_position(symbol, row["open"], stamp, "INTRADAY_SQUARE_OFF")
                     continue
-                if self.resting_stop and float(row["low"]) <= position["stoploss"]:
+                if hard_stop and float(row["low"]) <= position["stoploss"]:
                     close_position(
                         symbol,
                         min(float(row["open"]), position["stoploss"]),
@@ -499,6 +527,11 @@ class VwmaYearlyBacktestEngine:
                 if symbol in positions:
                     position = positions[symbol]
                     if self.resting_stop:
+                        completed_exit = self.completed_stop_exit(
+                            strategy_id, row, position
+                        )
+                        if completed_exit:
+                            pending_exits[symbol] = completed_exit
                         if self.net_volume and evaluation["signal"] == "EXIT":
                             pending_exits[symbol] = "NET_VOLUME_DISTRIBUTION_EXIT"
                         continue

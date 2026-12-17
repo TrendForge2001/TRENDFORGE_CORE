@@ -102,6 +102,14 @@ def validate_result(result: dict, *, historical=False) -> None:
             )
         )
         slots = policy.get("max_positions")
+        from backtest.expansion_risk_profile import RISK_SIZED, VERSION
+
+        slot_limit = (
+            5
+            if result.get("strategy_id") in RISK_SIZED
+            and policy.get("strategy_version") == VERSION
+            else MAX_POSITIONS
+        )
         if (
             capital is None
             or capital <= 0
@@ -110,7 +118,7 @@ def validate_result(result: dict, *, historical=False) -> None:
             or reserve is None
             or not 0 <= reserve < capital
             or type(slots) is not int
-            or not 1 <= slots <= MAX_POSITIONS
+            or not 1 <= slots <= slot_limit
         ):
             raise ReportValidationError("Historical account policy is incomplete")
     if (

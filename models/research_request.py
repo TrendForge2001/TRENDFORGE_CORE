@@ -27,7 +27,7 @@ class ResearchRequest(BaseModel):
     risk_fraction: float | None = Field(
         default=None, gt=0, le=0.02, allow_inf_nan=False
     )
-    max_positions: int | None = Field(default=None, ge=1, le=3, strict=True)
+    max_positions: int | None = Field(default=None, ge=1, le=5, strict=True)
     move_stop_after_partial: StrictBool | None = None
 
     @field_validator("stock_list")

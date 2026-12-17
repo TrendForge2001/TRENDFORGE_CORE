@@ -5,6 +5,7 @@ import base64
 import hmac
 import os
 import re
+from functools import lru_cache
 from html import escape
 from time import monotonic
 from urllib.parse import parse_qs
@@ -70,10 +71,16 @@ def authenticated(request, secret):
     return user == b"scanner" and hmac.compare_digest(supplied, secret.encode())
 
 
-def stock_symbols(name):
-    from api.workbench_router import _stock_list_catalog
+@lru_cache(maxsize=1)
+def constituent_catalog():
+    from providers.nse_broad_market_constituents import NSEBroadMarketConstituentProvider
+    from providers.stock_list_catalog import StockListCatalogProvider
 
-    members = _stock_list_catalog().load(name)["members"]
+    return StockListCatalogProvider(NSEBroadMarketConstituentProvider())
+
+
+def stock_symbols(name):
+    members = constituent_catalog().load(name)["members"]
     return list(dict.fromkeys(row["symbol"] for row in members))
 
 
