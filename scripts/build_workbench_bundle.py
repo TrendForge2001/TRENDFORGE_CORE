@@ -39,6 +39,33 @@ def main(*, check=False):
             workbench_entries(bundle, candidate.stat().st_size)
         if check:
             if not same_assets(candidate, root / "workbench.zip"):
+                with (
+                    ZipFile(root / "workbench.zip") as committed,
+                    ZipFile(candidate) as rebuilt,
+                ):
+                    before, after = set(committed.namelist()), set(rebuilt.namelist())
+                    print("Missing assets:", sorted(before - after))
+                    print("Added assets:", sorted(after - before))
+                    changed = [
+                        name
+                        for name in sorted(before & after)
+                        if committed.read(name) != rebuilt.read(name)
+                    ]
+                    print("Changed assets:", changed)
+                    # These are public static payloads, never runtime diagnostics.
+                    for name in changed[:3]:
+                        left, right = committed.read(name), rebuilt.read(name)
+                        offset = next(
+                            (i for i, (a, b) in enumerate(zip(left, right)) if a != b),
+                            0,
+                        )
+                        print(
+                            "Public asset difference:",
+                            name,
+                            offset,
+                            repr(left[max(0, offset - 50) : offset + 150]),
+                            repr(right[max(0, offset - 50) : offset + 150]),
+                        )
                 raise SystemExit(
                     "Rebuilt workbench assets differ from the committed bundle."
                 )
