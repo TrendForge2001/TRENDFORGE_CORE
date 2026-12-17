@@ -8,9 +8,20 @@ from fastapi import Depends
 
 from api.admin_auth import require_admin_api_key
 from api.stock_report_router import stock_report_router
+from services import stock_report_service
 from services.trading_calendar import latest_completed_session
 from tests.support.design_browser_app import app as app
 from tests.support.design_browser_app import core, technical
+from tests.support.legacy_research_catalog import install
+
+# This visual regression explicitly verifies the historical EMA profit trail.
+# Keep that contract in this synthetic process, not in the production catalogue.
+install()
+
+stock_report_service.DEFAULTS = {
+    "short_term": "tf_swing_ema20_50_rsi_volume",
+    "long_term": "tf_long_ema100_200",
+}
 
 _real_scanner = False
 

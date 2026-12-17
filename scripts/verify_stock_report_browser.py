@@ -176,7 +176,7 @@ def main():
                                 path=str(args.output_dir / (device + "-hero.png")),
                                 full_page=True,
                             )
-                            for label in ("Net profit", "Quarterly", "Past volume"):
+                            for label in ("Net profit", "Quarterly", "Net Volume"):
                                 control = page.get_by_text(label, exact=True)
                                 # Click retries across Streamlit's DOM replacement
                                 # and scrolls automatically when the control settles.
@@ -451,8 +451,10 @@ def main():
                                 "f.load_key(password=os.environ['TRENDFORGE_VERIFY_PASSWORD']);"
                                 "o=io.BytesIO();f.decrypt(o);w=openpyxl.load_workbook(o,read_only=True);"
                                 "r=list(w['Closed paper trades'].values);"
-                                "assert len(r)==2 and len(r[0])==13;"
-                                "assert r[1][2]==100 and r[1][3]==110;"
+                                "assert len(r)==2 and 'STRATEGY' in r[0];"
+                                "fill=dict(zip(r[0],r[1],strict=True));"
+                                "assert fill['OPEN PRICE']==100 "
+                                "and fill['CLOSE PRICE']==110;"
                                 "a=list(w['P&L reconciliation'].values);"
                                 "assert len(a)==2 and 'status' in a[0] "
                                 "and 'strategy.registry_version' in a[0];"
