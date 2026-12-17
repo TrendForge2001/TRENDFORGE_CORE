@@ -20,6 +20,8 @@ from starlette.responses import JSONResponse, RedirectResponse
 from starlette.routing import Mount, Route
 from streamlit.starlette import App as StreamlitApp
 
+from core.guest_scanner import PATH as GUEST_SCANNER_PATH
+from core.guest_scanner import GuestScanner, guest_credentials
 from core.owner_access import OwnerAccessMiddleware
 from core.public_scanner import public_scanner
 from core.security_headers import SecurityHeaders
@@ -151,6 +153,11 @@ def build_unified_app(core_app: Any, *, serve_workbench: bool = False) -> Starle
     async def homepage(_request):
         return RedirectResponse(url="/app/", status_code=307)
 
+    guest_scanner = GuestScanner()
+
+    async def guest_scan(request):
+        return await guest_scanner(request)
+
     application = Starlette(
         routes=[
             Route(
@@ -165,6 +172,8 @@ def build_unified_app(core_app: Any, *, serve_workbench: bool = False) -> Starle
             ),
             Route("/", endpoint=homepage, methods=["GET"]),
             Route("/public/scanner", endpoint=public_scanner, methods=["GET"]),
+            Route(GUEST_SCANNER_PATH, endpoint=guest_scan, methods=["GET", "POST"]),
+            Route("/app/scanner-account", endpoint=guest_credentials, methods=["GET"]),
             Route("/app/watchlists", endpoint=homepage, methods=["GET", "HEAD"]),
             Route("/app/technical_scanner", endpoint=homepage, methods=["GET", "HEAD"]),
             *routes,
