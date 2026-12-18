@@ -31,6 +31,7 @@ class VwmaYearlyBacktestEngine:
     position_limit = MAX_POSITIONS
     resting_stop = False
     final_target_reason = "R3_FINAL_TARGET"
+    partial_target_reason = "R1_PARTIAL_PROFIT"
 
     def __init__(self, *, strategy_engine=None):
         self.strategies = strategy_engine
@@ -68,6 +69,13 @@ class VwmaYearlyBacktestEngine:
 
     def completed_stop_exit(self, strategy_id, row, position):
         return None
+
+    def fill_rejection_reason(self, strategy_id, candidate, fill, tick, mode):
+        return (
+            "opening_fill_failed_pivot_reward_or_weekly_stop_4_to_7_percent"
+            if self.net_volume and mode == "positional"
+            else "gap_or_slippage_failed_annual_target_or_second_support"
+        )
 
     def run(
         self,
@@ -304,12 +312,8 @@ class VwmaYearlyBacktestEngine:
                     reject(
                         symbol,
                         stamp,
-                        (
-                            "opening_fill_failed_pivot_reward_or_weekly_stop_4_to_7_percent"
-                            if self.net_volume and mode == "positional"
-                            else (
-                                "gap_or_slippage_failed_annual_target_or_second_support"
-                            )
+                        self.fill_rejection_reason(
+                            strategy_id, candidate, fill, tick, mode
                         ),
                     )
                     continue
@@ -455,7 +459,7 @@ class VwmaYearlyBacktestEngine:
                             else "YEARLY_PIVOT_PARTIAL_PROFIT"
                         )
                         if self.net_volume
-                        else "R1_PARTIAL_PROFIT",
+                        else self.partial_target_reason,
                         position["quantity"] // 2,
                         limit=position["partial_target"],
                     )
@@ -524,6 +528,9 @@ class VwmaYearlyBacktestEngine:
                         liquidity_confirmation=liquidity_confirmation,
                     )["evaluations"][0]
                 )
+                reason = evaluation.get("research_rejection_reason")
+                if reason and symbol not in positions:
+                    reject(symbol, stamp, reason)
                 if symbol in positions:
                     position = positions[symbol]
                     if self.resting_stop:

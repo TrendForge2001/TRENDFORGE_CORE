@@ -8,6 +8,8 @@ from scanner import expansion_setups as setups
 class ExpansionBacktestEngine(VwmaYearlyBacktestEngine):
     VERSION = research.VERSION
     position_limit = 5
+    move_stop_after_partial = True
+    partial_target_reason = "R125_PARTIAL_PROFIT"
     fixed_allocation_supported = True
     resting_stop = True
     final_target_reason = "STRATEGY_TARGET"
@@ -15,6 +17,9 @@ class ExpansionBacktestEngine(VwmaYearlyBacktestEngine):
     def run(self, frames, **kwargs):
         key = kwargs["strategy_id"]
         defaults = research.settings(key)
+        self.move_stop_after_partial = kwargs.pop("move_stop_after_partial", True)
+        if type(self.move_stop_after_partial) is not bool:
+            raise ValueError("The partial stop setting must be boolean")
         for name in (
             "max_positions",
             "risk_fraction",
@@ -24,14 +29,6 @@ class ExpansionBacktestEngine(VwmaYearlyBacktestEngine):
             if name in defaults:
                 kwargs.setdefault(name, defaults[name])
         return super().run(frames, **kwargs)
-
-    def intrabar_stop(self, strategy_id):
-        return strategy_id != setups.PIVOT
-
-    def completed_stop_exit(self, strategy_id, row, position):
-        if strategy_id == setups.PIVOT and row["close"] <= position["stoploss"]:
-            return "DAILY_CLOSE_CONFIRMED_STOP"
-        return None
 
     def validate(self, strategy_id, mode, interval, frames):
         if strategy_id not in setups.SETUPS or (mode, interval) != ("swing", "1d"):
@@ -47,8 +44,18 @@ class ExpansionBacktestEngine(VwmaYearlyBacktestEngine):
     def evaluate_pair(self, previous, row, context, strategy_id):
         result = setups.evaluate(previous, row, strategy_id, context.tick_size)
         if result["signal"] == "BUY":
-            risk = research.plan(row, strategy_id, row["close"], context.tick_size)
+            risk = research.plan(
+                row,
+                strategy_id,
+                row["close"],
+                context.tick_size,
+                move_stop_after_partial=self.move_stop_after_partial,
+            )
             result["checks"]["research_stop_distance"] = bool(risk)
+            if not risk:
+                result["research_rejection_reason"] = research.rejection_reason(
+                    row, strategy_id, row["close"], context.tick_size
+                )
             result.update(
                 entry_plan=risk,
                 signal="BUY" if risk else "WAIT",
@@ -58,7 +65,7 @@ class ExpansionBacktestEngine(VwmaYearlyBacktestEngine):
 
     def stop_derivation(self, strategy_id):
         if strategy_id in research.RISK_SIZED:
-            return "min_native_distance_2ATR_8pct_entry"
+            return "natural_prior_20_session_low_reject_over_7pct"
         return (
             "higher_valid_EMA50_or_fill_minus_1_5_ATR"
             if strategy_id == setups.ADX
@@ -67,5 +74,16 @@ class ExpansionBacktestEngine(VwmaYearlyBacktestEngine):
             else "prior_20_session_low_excluding_signal_candle"
         )
 
+    def fill_rejection_reason(self, strategy_id, candidate, fill, tick, mode):
+        return research.rejection_reason(
+            candidate["signal_row"], strategy_id, fill, tick
+        )
+
     def fill_plan(self, strategy_id, candidate, tick, fill, context):
-        return research.plan(candidate["signal_row"], strategy_id, fill, tick)
+        return research.plan(
+            candidate["signal_row"],
+            strategy_id,
+            fill,
+            tick,
+            move_stop_after_partial=self.move_stop_after_partial,
+        )

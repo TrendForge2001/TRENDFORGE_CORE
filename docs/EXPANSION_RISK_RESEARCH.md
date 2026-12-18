@@ -1,21 +1,17 @@
-# Expansion research risk revision
+# Expansion research risk revision — v4
 
-The December 17 owner review changes historical research, with new paper entries restricted to Short Term NET VOLUME (`tf_netvol_ema_rsi_pivot`). It does not revise frozen plans for positions already open.
+This supersedes v3's artificial ATR/8% stop clamps and daily-close Pivot stop. New automated paper entries remain restricted to Short Term NET VOLUME. Existing recorded paper plans are unchanged.
 
-## Donchian and MACD
+Donchian and MACD retain the native prior-20-session-low structural stop. Reject natural stop distances above 7% at both the signal and actual fill; never clamp or substitute an ATR stop. Both use 1% marked-equity risk including modelled fees and stop slippage, a 20% position budget ceiling and five concurrent positions.
 
-Each strategy uses its own single shared research account across the selected universe. Default capital is ₹1,00,000, with five concurrent positions, 1% of marked equity planned risk per entry, and a 20% position budget cap. Integer quantity is the smaller of the risk-supported quantity and the budget-supported quantity. The budget includes entry fees; modelled stop risk includes both fees and exit slippage. The position budget shrinks with losses and does not grow beyond 20% of initial capital. A gap can exceed planned risk.
+Pivot Reversal retains the reversal-candle-low structural stop and rejects distances below 2% at signal and fill. It uses a resting stop and 1% equity risk sizing, replacing fixed ₹50,000 sizing. Retain the existing two-position limit and 50% position budget ceiling. Actual notional follows distance, fees and integer rounding; ₹25–33k is an approximation, not a fixed allocation.
 
-The current native stop reference is the preceding 20-session low, not S2/S3. For research, distance from the actual slippage-adjusted entry is the smallest of native distance, twice the signal candle's ATR(14), and 8% of entry. ATR uses the existing simple moving average of true range. Stop prices round upward to the tick so the cap cannot widen through rounding. Missing ATR blocks entry. MACD retains 1.5R targeting; Donchian retains the larger of 2R and its channel projection. Both recompute targets from the revised risk at the actual fill.
+All three book half the original quantity, rounded down to whole shares, at +1.25R. They require at least two shares. Immediately move the remaining stop to entry × 1.003, rounded upward to the tick. Reject plans where the buffered stop is not below the partial target or the partial is not below the final target. Retain each strategy's native final target. The selected partial alternative is 1.25R, not a yearly R1 target.
 
-The API permits account overrides for these two research strategies. Five slots are not enabled for other strategies or paper accounts. Each export records the effective profile and `scanner-expansion-risk-research-v3` version.
+The default is `move_stop_after_partial=true`; an explicit research override can disable the lock for controlled comparisons. Daily OHLC uses the existing conservative stop-before-target ordering when touches cannot be ordered. Gaps fill at observed prices and can exceed planned ₹1,000 risk; a buffered stop is not a guaranteed cash breakeven exit.
 
-## Pivot Reversal
+Reports identify `scanner-expansion-risk-research-v4-natural-stop-partials`, effective sizing, stop rejection counts, partial fills and stop history. Saved v3 research reports remain readable. Frozen v1 paper plans retain their existing management.
 
-A native signal-candle-low stop must be at least 1.5% below entry. Check this at the signal and again at the actual fill. A breach of the reference during the session does not execute a stop. A completed daily close at or below the reference schedules an exit at the next observed open, including slippage. Standing profit targets remain active intraday. End-of-test liquidation remains explicitly labelled and is not counted as a target fill. This is a conditional exit reference, not a guaranteed maximum loss.
+MACD is rerun first on the full official NIFTY TOTAL MARKET selection, two years, ₹1,00,000, 12 bps costs and 5 bps slippage per side. The owner's proposed avoided-loss figures are hypotheses, not measured results for the revised chronological simulation.
 
-## Verification and comparison
-
-Re-run Donchian and MACD over the full official NIFTY TOTAL MARKET membership for two years, with ₹1,00,000 each, 12 bps transaction costs and 5 bps slippage per side. Compare trade count, target versus end-of-test exits, risk per entry, equity drawdown, holding time, fee drag and rejection counts. New results do not establish out-of-sample profitability. The supplied loss statistics are the owner's analysis; no source workbook accompanied this revision.
-
-The opt-in release probe submits the two research jobs to the private research host once, using a durable consumed request ID. It cannot send broker orders. It validates official membership before submission and keeps the existing small default connectivity check when no research comparison is selected.
+Paper continues on `tf_netvol_ema_rsi_pivot` only, with its existing sizing. The pre-entry benchmark guard requires completed NIFTY 50 daily close above EMA50 and retains the existing RSI >48 check. The three research variants are not enabled for new paper entries.

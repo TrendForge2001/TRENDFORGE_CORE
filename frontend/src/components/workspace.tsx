@@ -142,8 +142,8 @@ function Launcher({
     !!strategy?.policy_overrides &&
     (chosen === "medium_term" || chosen === "long_term");
   const fixedCosts = !!strategy && strategy.strategy_id.includes("weekly");
-  const fixedResearchAccount = ["tf_netvol_ema_rsi_pivot", "tf_netvol_long_term", "tf_adx_trend_pullback", "tf_pivot_reversal"].includes(strategy?.strategy_id ?? "");
-  const riskBasedResearch = ["tf_macd_momentum_turn", "tf_donchian_breakout"].includes(strategy?.strategy_id ?? "");
+  const fixedResearchAccount = ["tf_netvol_ema_rsi_pivot", "tf_netvol_long_term", "tf_adx_trend_pullback"].includes(strategy?.strategy_id ?? "");
+  const riskBasedResearch = ["tf_macd_momentum_turn", "tf_donchian_breakout", "tf_pivot_reversal"].includes(strategy?.strategy_id ?? "");
   const peers = options.filter(
     (entry) =>
       entry.horizons.includes(chosen) && !entry.strategy_id.includes("weekly"),
@@ -203,7 +203,7 @@ function Launcher({
           risk_fraction: parsed.risk_percent / 100,
           max_positions: parsed.max_positions,
         });
-      if (riskBasedResearch) Object.assign(payload, { risk_fraction: 0.01, max_positions: 5 });
+      if (riskBasedResearch) Object.assign(payload, { risk_fraction: 0.01, max_positions: strategy.strategy_id === "tf_pivot_reversal" ? 2 : 5, move_stop_after_partial: true });
       if (allowMove) payload.move_stop_after_partial = move;
       if (needsBorrow) payload.short_borrow_available = true;
     }
@@ -341,7 +341,7 @@ function Launcher({
                         min={bounds[key][0]}
                         max={riskBasedResearch && key === "max_positions" ? 5 : bounds[key][1]}
                         step={bounds[key][2]}
-                        value={riskBasedResearch && key === "max_positions" ? 5 : riskBasedResearch && key === "risk_percent" ? 1 : fixedResearchAccount && key === "max_positions" ? 2 : fixed ? defaults[key] : values[key]}
+                        value={riskBasedResearch && key === "max_positions" ? (strategy?.strategy_id === "tf_pivot_reversal" ? 2 : 5) : riskBasedResearch && key === "risk_percent" ? 1 : fixedResearchAccount && key === "max_positions" ? 2 : fixed ? defaults[key] : values[key]}
                         onChange={(event) =>
                           setValues((old) => ({
                             ...old,
@@ -357,8 +357,8 @@ function Launcher({
             {fixedResearchAccount && (
               <p className="subtle">One shared ₹1,00,000 account across the selected stocks. Up to two positions of ₹50,000 each, including entry fees, rounded down to whole shares. This aligns sizing and strategy rules; live paper admission checks are separate.</p>
             )}
-            {riskBasedResearch && <p className="subtle">Research: 1% equity risk per trade including modelled fees and stop slippage; five positions maximum; 20% notional cap. Stop distance is the smallest of the native distance, 2 × ATR and 8% of entry. Gaps can exceed planned risk.</p>}
-            {strategy?.strategy_id === "tf_pivot_reversal" && <p className="subtle">Research: stops must be at least 1.5% below entry. A completed daily close below the stop schedules an exit at the next observed open.</p>}
+            {riskBasedResearch && <p className="subtle">Research: 1% equity risk including modelled fees and stop slippage. Book half at 1.25R and move the remaining stop to entry × 1.003. Donchian/MACD retain natural stops and reject distances above 7%; five positions, 20% allocation cap. Pivot retains two positions and a 50% allocation ceiling. Gaps can exceed planned risk.</p>}
+            {strategy?.strategy_id === "tf_pivot_reversal" && <p className="subtle">Research: retain the reversal-candle structural stop, reject distances below 2%, and use a resting stop. Quantity is risk-based; there is no fixed ₹50,000 allocation.</p>}
             {!strategy?.policy_overrides && !fixedResearchAccount && !riskBasedResearch && (
               <p className="subtle">
                 This engine uses its recorded account policy.

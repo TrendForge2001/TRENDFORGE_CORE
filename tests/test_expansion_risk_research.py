@@ -24,7 +24,7 @@ def breakout(key, *, gap=100):
         MACD=2,
         MACD_SIGNAL=1,
         VOL_SMA_20_PREV=100,
-        PRIOR_LOW_20=80,
+        PRIOR_LOW_20=94,
         PRIOR_HIGH_20=99,
         ADX=25,
         RSI_WILDER_14=60,
@@ -62,20 +62,22 @@ def test_five_risk_sized_positions_include_friction_and_preserve_cash(key):
         assert trade["allocation_per_trade"] is None
         assert (trade["entry_price"] - trade["initial_stoploss"]) / trade[
             "entry_price"
-        ] <= 0.08
+        ] <= 0.07
 
 
 @pytest.mark.parametrize("key", [native.DONCHIAN, native.MACD])
 @pytest.mark.parametrize(
-    "atr,prior_low,expected", [(5, 80, 92), (2, 80, 96), (5, 97, 97)]
+    "prior_low,allowed", [(80, False), (92, False), (93, True), (94, True)]
 )
-def test_distance_is_smallest_native_atr_cap_and_paper_v1_unchanged(
-    key, atr, prior_low, expected
-):
-    row = {"ATR": atr, "PRIOR_LOW_20": prior_low, "PRIOR_HIGH_20": 99}
-    assert plan(row, key, 100, 0.05)["stoploss"] == expected
+def test_natural_stop_is_rejected_not_clamped(key, prior_low, allowed):
+    row = {"ATR": 1, "PRIOR_LOW_20": prior_low, "PRIOR_HIGH_20": 99}
+    result = plan(row, key, 100, 0.05)
+    assert bool(result) is allowed
+    if allowed:
+        assert result["stoploss"] == prior_low
+        assert result["partial_target"] == pytest.approx(100 + 1.25 * (100 - prior_low))
+        assert result["post_partial_stop"] == pytest.approx(100.3)
     assert native.plan(row, key, 100, 0.05)["stoploss"] == prior_low
-    assert not plan({**row, "ATR": None}, key, 100, 0.05)
 
 
 def pivot(*, signal_low=97, opening=100):
@@ -104,14 +106,14 @@ def pivot(*, signal_low=97, opening=100):
     )
 
 
-def test_pivot_ignores_intraday_breach_then_exits_next_open_after_close_confirmation():
-    bars = pivot()
-    result = run({"TEST": bars}, native.PIVOT, cost_bps=0, slippage_bps=0)
+def test_pivot_resting_stop_executes_on_entry_bar():
+    result = run({"TEST": pivot()}, native.PIVOT, cost_bps=0, slippage_bps=0)
     (trade,) = result["trades"]
-    assert trade["exit_reason"] == "DAILY_CLOSE_CONFIRMED_STOP"
-    assert trade["exit_price"] == 92  # actual gap, not a fabricated stop fill of 97
-    assert pd.Timestamp(trade["exit_at"]).date() == bars.index[-1].date()
-    assert not trade["stop_is_resting_order"]
+    assert trade["exit_reason"] == "STOPLOSS"
+    assert trade["exit_price"] == 97
+    assert trade["stop_is_resting_order"]
+    assert trade["planned_initial_risk"] <= 1000
+    assert trade["allocation_per_trade"] is None
 
 
 @pytest.mark.parametrize("low,opening", [(99, 100), (97, 98)])
@@ -126,9 +128,9 @@ def test_pivot_micro_stop_rejected_at_signal_and_actual_fill(low, opening):
 
 
 def test_pivot_floor_boundary():
-    row = dict(low=98.5, FIB_MONTH_P=110, FIB_MONTH_R1=120)
+    row = dict(low=98, FIB_MONTH_P=110, FIB_MONTH_R1=120)
     assert plan(row, native.PIVOT, 100, 0.05)
-    assert not plan({**row, "low": 98.55}, native.PIVOT, 100, 0.05)
+    assert not plan({**row, "low": 98.05}, native.PIVOT, 100, 0.05)
 
 
 def test_research_api_five_slots_only_for_risk_sized_strategies(monkeypatch):
@@ -158,6 +160,7 @@ def test_research_api_five_slots_only_for_risk_sized_strategies(monkeypatch):
         stock_list="NIFTY TOTAL MARKET",
         risk_fraction=0.01,
         max_positions=5,
+        move_stop_after_partial=True,
     )
     with TestClient(app) as client:
         response = client.post(
@@ -167,7 +170,7 @@ def test_research_api_five_slots_only_for_risk_sized_strategies(monkeypatch):
         assert saved[-1]["risk_fraction"] == 0.01
         response = client.post(
             "/reports/backtest",
-            json={**payload, "strategy_id": native.PIVOT},
+            json={**payload, "strategy_id": native.ADX},
             headers={ADMIN_API_KEY_HEADER: token},
         )
         assert response.status_code == 422
@@ -260,9 +263,78 @@ def test_service_exports_actual_risk_sized_fills_with_atr_and_five_slot_policy(
         assert result["metrics"]["total_trades"] >= 1
         assert result["report"]["xlsx_base64"]
         assert result["report"]["parameters"]["max_positions"] == 5
+        from services.execution_report import validate_result
+
+        original_version = result["parameters"]["strategy_version"]
+        result["parameters"]["strategy_version"] = "scanner-expansion-risk-research-v3"
+        validate_result(result, historical=True)
+        result["parameters"]["strategy_version"] = original_version
         for trade in result["trades"]:
             assert trade["indicators"]["ATR"] > 0
             assert trade["entry_price"] * trade["quantity"] <= 20000
             assert trade["planned_initial_risk"] <= 1000
     finally:
         repository.close()
+
+
+def test_partial_fill_then_buffered_resting_stop():
+    bars = breakout(native.MACD)
+    bars = bars.iloc[:3].copy()
+    for date, values in [
+        ("2026-11-05", dict(open=102, high=108, low=101, close=107)),
+        ("2026-11-06", dict(open=101, high=102, low=100, close=101)),
+    ]:
+        bars.loc[pd.Timestamp(date)] = {**bars.iloc[-1].to_dict(), **values}
+    result = run({"TEST": bars}, native.MACD, cost_bps=0, slippage_bps=0)
+    (trade,) = result["trades"]
+    assert [leg["exit_reason"] for leg in trade["exit_legs"]] == [
+        "R125_PARTIAL_PROFIT",
+        "STOPLOSS",
+    ]
+    assert trade["exit_legs"][0]["quantity"] == trade["quantity"] // 2
+    assert trade["exit_legs"][0]["exit_price"] == 107.5
+    assert trade["exit_legs"][1]["exit_price"] == pytest.approx(100.3)
+    assert trade["stop_reference_history"][0]["reference"] == pytest.approx(100.3)
+
+
+def test_gap_cannot_turn_wide_natural_stop_into_a_clamped_trade():
+    bars = breakout(native.MACD, gap=104)
+    assert not run({"TEST": bars}, native.MACD, cost_bps=0, slippage_bps=0)["trades"]
+
+
+def test_resting_pivot_gap_exit_uses_observed_open_not_guaranteed_risk():
+    bars = pivot()
+    bars.iloc[2, bars.columns.get_loc("low")] = 98
+    bars.iloc[3] = dict(bars.iloc[3], open=92, high=96, low=91, close=93)
+    result = run({"TEST": bars}, native.PIVOT, cost_bps=0, slippage_bps=0)
+    (trade,) = result["trades"]
+    assert trade["exit_price"] == 92
+    assert trade["planned_initial_risk"] <= 1000
+    assert trade["net_pnl"] < -1000
+
+
+def test_partial_lock_covers_modelled_fees_but_does_not_invent_gap_prices():
+    for opening, expect_nonnegative in ((101, True), (99, False)):
+        bars = breakout(native.MACD).iloc[:3].copy()
+        for date, values in [
+            ("2026-11-05", dict(open=102, high=108, low=101, close=107)),
+            ("2026-11-06", dict(open=opening, high=102, low=98, close=101)),
+        ]:
+            bars.loc[pd.Timestamp(date)] = {**bars.iloc[-1].to_dict(), **values}
+        result = run({"TEST": bars}, native.MACD, cost_bps=12, slippage_bps=5)
+        (trade,) = result["trades"]
+        assert len(trade["exit_legs"]) == 2
+        remainder = trade["exit_legs"][-1]
+        assert (remainder["net_pnl"] >= 0) == expect_nonnegative
+        assert trade["planned_initial_risk"] <= 1000
+
+
+def test_stop_precedes_partial_when_daily_touches_are_ambiguous():
+    bars = breakout(native.MACD)
+    bars.iloc[2, bars.columns.get_loc("high")] = 120
+    bars.iloc[2, bars.columns.get_loc("low")] = 90
+    result = run({"TEST": bars}, native.MACD, cost_bps=0, slippage_bps=0)
+    (trade,) = result["trades"]
+    assert len(trade["exit_legs"]) == 1
+    assert trade["exit_reason"] == "STOPLOSS"
+    assert trade["exit_price"] == 94

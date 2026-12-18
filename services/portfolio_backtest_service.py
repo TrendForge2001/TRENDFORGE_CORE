@@ -84,9 +84,7 @@ class PortfolioBacktestService:
             }.items()
             if value is not None
         }
-        if (overrides and not (approved or risk_research)) or (
-            risk_research and move_stop_after_partial is not None
-        ):
+        if overrides and not (approved or risk_research):
             raise TechnicalTradingValidationError(
                 "Account overrides require an approved horizon strategy"
             )
@@ -461,14 +459,10 @@ class PortfolioBacktestService:
             result["parameters"].update(
                 strategy_version=engine.VERSION,
                 risk_fraction=0.005,
-                stop_is_resting_order=strategy_id != expansion.PIVOT,
+                stop_is_resting_order=True,
                 partial_exits=False,
                 entry_fill="next_observed_session_open_plus_slippage",
-                same_bar_priority=(
-                    "standing_target_then_daily_close_confirmation"
-                    if strategy_id == expansion.PIVOT
-                    else "stop_before_target"
-                ),
+                same_bar_priority="stop_before_target_then_partial_stop",
             )
         if fixed_budget_research:
             from scanner.strategy_registry import REGISTRY_VERSION

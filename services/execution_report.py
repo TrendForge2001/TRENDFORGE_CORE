@@ -102,12 +102,19 @@ def validate_result(result: dict, *, historical=False) -> None:
             )
         )
         slots = policy.get("max_positions")
-        from backtest.expansion_risk_profile import RISK_SIZED, VERSION
+        from backtest.expansion_risk_profile import RISK_SIZED, VERSION, WIDE_STOP_IDS
 
         slot_limit = (
             5
-            if result.get("strategy_id") in RISK_SIZED
-            and policy.get("strategy_version") == VERSION
+            if (
+                result.get("strategy_id") in RISK_SIZED
+                and policy.get("strategy_version") == VERSION
+            )
+            or (
+                result.get("strategy_id") in WIDE_STOP_IDS
+                and policy.get("strategy_version")
+                == "scanner-expansion-risk-research-v3"
+            )
             else MAX_POSITIONS
         )
         if (

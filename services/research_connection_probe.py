@@ -68,61 +68,74 @@ def probe_payload():
         period="2y",
         risk_fraction=0.01,
         max_positions=5,
+        move_stop_after_partial=True,
+    )
+
+
+def log_result(batch_id, strategy_id, report):
+    from collections import Counter
+
+    metrics = report.get("metrics") or {}
+    parameters = report.get("parameters") or {}
+    LOG.warning(
+        "research_risk_comparison %s",
+        json.dumps(
+            dict(
+                batch_id=batch_id,
+                strategy_id=strategy_id,
+                metrics={
+                    key: metrics.get(key)
+                    for key in (
+                        "total_trades",
+                        "net_profit",
+                        "return_pct",
+                        "max_drawdown_pct",
+                        "profit_factor",
+                        "transaction_costs",
+                        "slippage_impact_estimate",
+                        "max_observed_positions",
+                    )
+                },
+                parameters={
+                    key: parameters.get(key)
+                    for key in (
+                        "strategy_version",
+                        "max_positions",
+                        "risk_fraction",
+                        "max_position_fraction",
+                        "max_sl_dist_pct",
+                        "min_sl_dist_pct",
+                        "wide_stop_policy",
+                        "partial_profit_r",
+                        "move_stop_after_partial",
+                        "post_partial_stop_entry_multiplier",
+                    )
+                },
+                rejection_counts=report.get("rejection_counts", {}),
+                exit_reason_counts=dict(
+                    Counter(row.get("exit_reason") for row in report.get("rows", []))
+                ),
+                orders_submitted=0,
+            ),
+            sort_keys=True,
+        ),
     )
 
 
 async def log_comparison(client, origin, batch_id):
     response = await client.get(origin + f"/reports/batches/{batch_id}/workbench")
     response.raise_for_status()
-    manifest = response.json().get("report") or {}
-    for row in manifest.get("rows", [])[:2]:
+    report = response.json().get("report") or {}
+    if report.get("report_type") != "research_partition_manifest":
+        log_result(batch_id, report.get("strategy_id"), report)
+        return
+    for row in report.get("rows", [])[:2]:
         child_id = row.get("batch_id", "")
         if not re.fullmatch(re.escape(batch_id) + r"-p[0-9]{3}", child_id):
             continue
-        child = await client.get(
-            origin + f"/reports/batches/{child_id}/workbench",
-            params={"metadata_only": "true"},
-        )
+        child = await client.get(origin + f"/reports/batches/{child_id}/workbench")
         child.raise_for_status()
-        report = child.json().get("report") or {}
-        metrics = report.get("metrics") or {}
-        parameters = report.get("parameters") or {}
-        LOG.warning(
-            "research_risk_comparison %s",
-            json.dumps(
-                dict(
-                    batch_id=child_id,
-                    strategy_id=row.get("strategy_id"),
-                    metrics={
-                        key: metrics.get(key)
-                        for key in (
-                            "total_trades",
-                            "net_profit",
-                            "return_pct",
-                            "max_drawdown_pct",
-                            "profit_factor",
-                            "transaction_costs",
-                            "slippage_impact_estimate",
-                            "max_observed_positions",
-                        )
-                    },
-                    parameters={
-                        key: parameters.get(key)
-                        for key in (
-                            "strategy_version",
-                            "max_positions",
-                            "risk_fraction",
-                            "max_position_fraction",
-                            "max_sl_dist_pct",
-                            "atr_multiplier",
-                        )
-                    },
-                    rejection_counts=report.get("rejection_counts", {}),
-                    orders_submitted=0,
-                ),
-                sort_keys=True,
-            ),
-        )
+        log_result(child_id, row.get("strategy_id"), child.json().get("report") or {})
 
 
 async def run(identifier):

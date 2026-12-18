@@ -86,9 +86,7 @@ def test_expansion_is_research_only_and_backtests_next_open(key, previous, value
     )
     (trade,) = backtest["trades"]
     assert trade["entry_price"] == 112
-    assert trade["exit_reason"] == (
-        "STRATEGY_TARGET" if key == setups.PIVOT else "STOPLOSS"
-    )
+    assert trade["exit_reason"] == "STOPLOSS"
     assert trade["initial_stoploss"] < trade["entry_price"]
 
 

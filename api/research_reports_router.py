@@ -75,19 +75,15 @@ def research_reports_router(
                 raise HTTPException(
                     422, "Five positions are limited to risk-sized research"
                 )
-            if request.move_stop_after_partial is not None and any(
-                key in RISK_SIZED
-                for key in (request.strategy_ids or [request.strategy_id])
-            ):
-                raise HTTPException(422, "This research profile has no partial exits")
-            if request.move_stop_after_partial is not None and request.horizon not in {
-                "medium_term",
-                "long_term",
-            }:
-                raise HTTPException(
-                    422,
-                    "Moving the stop requires a strategy that books partial profits",
+            if (
+                request.move_stop_after_partial is not None
+                and not all(
+                    key in RISK_SIZED
+                    for key in (request.strategy_ids or [request.strategy_id])
                 )
+                and request.horizon not in {"medium_term", "long_term"}
+            ):
+                raise HTTPException(422, "Moving the stop requires partial exits")
         try:
             batch = manager().submit(kind, payload)
             return {
