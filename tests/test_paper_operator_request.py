@@ -587,3 +587,20 @@ def test_on_is_verified_after_start_before_confirming(setup):
     env.run()
     assert env.receipt()["phase"] == "start_needs_attention"
     assert len(env.starts) == 1 and not env.auto["enabled"]
+
+
+def test_selected_positional_start_uses_four_profiles_without_research(
+    setup, monkeypatch
+):
+    from scanner.positional_paper import IDS
+
+    monkeypatch.setenv("TRENDFORGE_POSITIONAL_PAPER_ENABLED", "true")
+    env = setup
+    env.command["action"] = "start_positional_paper"
+    env.run()
+    assert env.receipt()["phase"] == "positional_strategies_started"
+    assert env.receipt()["target_strategy_count"] == 4
+    assert set(env.starts[0][1]["strategy_ids"]) == IDS
+    assert env.requests == []
+    env.run()
+    assert len(env.starts) == 1

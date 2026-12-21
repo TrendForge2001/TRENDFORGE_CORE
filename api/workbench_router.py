@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, StrictBool
 
 from api.admin_auth import require_admin_api_key
 from config.stock_lists import EQUITY_STOCK_LISTS, stock_list_label
+from scanner import positional_paper
 from scanner.approved_strategies import active, exit_only
 from scanner.portfolio_policy import number
 from scanner.strategy_horizons import HORIZONS, horizon_strategies
@@ -29,6 +30,9 @@ class BasketJobRequest(BaseModel):
     strategy_id: Literal[
         "tf_netvol_ema_rsi_pivot",
         "tf_netvol_long_term",
+        "tf_medium_ema50_100",
+        "tf_long_ema100_200",
+        "tf_daily_vwma20_50_rsi_fibonacci_yearly",
         "tf_adx_trend_pullback",
         "tf_macd_momentum_turn",
         "tf_donchian_breakout",
@@ -45,12 +49,9 @@ class BasketJobControl(BaseModel):
 
 @lru_cache(maxsize=1)
 def _stock_list_catalog():
-    from providers.nse_broad_market_constituents import (
-        NSEBroadMarketConstituentProvider,
-    )
-    from providers.stock_list_catalog import StockListCatalogProvider
+    from providers.stock_list_catalog import operational_catalog
 
-    return StockListCatalogProvider(NSEBroadMarketConstituentProvider())
+    return operational_catalog()
 
 
 def workbench_router(technical_getter, *, quote_getter=None, paper_auto_getter=None):
@@ -139,6 +140,11 @@ def workbench_router(technical_getter, *, quote_getter=None, paper_auto_getter=N
                     "backtest_horizons": backtest_horizons,
                     "scanner": key in SCANNER_CHOICE_IDS,
                     "policy_overrides": active(key),
+                    "execution_profile": (
+                        positional_paper.PROFILES.get(key)
+                        if positional_paper.enabled()
+                        else None
+                    ),
                 }
             )
         return {
@@ -233,6 +239,9 @@ def workbench_router(technical_getter, *, quote_getter=None, paper_auto_getter=N
         strategy_id: Literal[
             "tf_netvol_ema_rsi_pivot",
             "tf_netvol_long_term",
+            "tf_medium_ema50_100",
+            "tf_long_ema100_200",
+            "tf_daily_vwma20_50_rsi_fibonacci_yearly",
             "tf_adx_trend_pullback",
             "tf_macd_momentum_turn",
             "tf_donchian_breakout",
@@ -243,6 +252,12 @@ def workbench_router(technical_getter, *, quote_getter=None, paper_auto_getter=N
         from services.basket_paper_plan import scope_version
 
         basket_version = scope_version()
+        from scanner import positional_paper
+
+        if positional_paper.enabled() and strategy_id not in positional_paper.IDS | {
+            "all"
+        }:
+            raise HTTPException(422, "This strategy is frozen for new basket scans")
         from services.ema_pivot_basket import BATCH_SIZE, UNIVERSE, snapshot
         from services.streak_scans import IST, _expected_bar
 
@@ -256,6 +271,9 @@ def workbench_router(technical_getter, *, quote_getter=None, paper_auto_getter=N
             )
         return {
             "strategy_id": strategy_id,
+            "execution_profiles": positional_paper.PROFILES
+            if positional_paper.enabled()
+            else None,
             "universe": UNIVERSE,
             "count": len(names),
             "revision": revision,
@@ -304,6 +322,9 @@ def workbench_router(technical_getter, *, quote_getter=None, paper_auto_getter=N
         strategy_id: Literal[
             "tf_netvol_ema_rsi_pivot",
             "tf_netvol_long_term",
+            "tf_medium_ema50_100",
+            "tf_long_ema100_200",
+            "tf_daily_vwma20_50_rsi_fibonacci_yearly",
             "tf_adx_trend_pullback",
             "tf_macd_momentum_turn",
             "tf_donchian_breakout",
@@ -366,6 +387,13 @@ def workbench_router(technical_getter, *, quote_getter=None, paper_auto_getter=N
             from services.basket_paper_plan import scope_version
 
             basket_version = scope_version()
+            from scanner import positional_paper
+
+            if (
+                positional_paper.enabled()
+                and strategy_id not in positional_paper.IDS | {"all"}
+            ):
+                raise HTTPException(422, "This strategy is frozen for new basket scans")
 
             if stored and (
                 stored["scope"].get("basket_policy_version") != basket_version

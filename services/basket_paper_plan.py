@@ -1,5 +1,7 @@
 """Versioned paper-only exit rules for the daily EMA/pivot basket."""
 
+import itertools
+
 from scanner.paper_scope import EXPANSION_IDS
 from scanner.vwma_yearly import entry_plan, participation, stop_conditions
 
@@ -142,6 +144,13 @@ def s1_plan_at_fill(source, price):
 
 def plan_at_fill(source, price):
     """Price chooses targets; yearly S1/R1 are never entry eligibility gates."""
+    from services import positional_paper_plan
+
+    if (
+        source.get("signal_evidence", {}).get("execution_profile")
+        == positional_paper_plan.VERSION
+    ):
+        return positional_paper_plan.at_fill(source["signal_evidence"], price)
     if source.get("policy_version") == EXPANSION_VERSION:
         return expansion_plan(source["signal_evidence"], price)
     if source.get("policy_version") in NET_VOLUME_VERSIONS:
@@ -176,7 +185,7 @@ def plan_at_fill(source, price):
     ]
     if not available:
         raise ValueError("No yearly profit target above the actual fill")
-    if any(a[1] >= b[1] for a, b in zip(available, available[1:], strict=False)):
+    if any(a[1] >= b[1] for a, b in itertools.pairwise(available)):
         raise ValueError("Yearly profit targets must be distinct and ordered")
     import math
     import os
@@ -388,12 +397,24 @@ def closed_exit(previous, candle, plan):
 
 
 def current_version(strategy_id):
+    from scanner import positional_paper
+    from scanner.approved_strategies import VERSION as APPROVED_VERSION
+
+    if positional_paper.enabled() and strategy_id in positional_paper.IDS:
+        return (
+            APPROVED_VERSION
+            if strategy_id in positional_paper.EMA_IDS
+            else positional_paper.VERSION
+        )
     return EXPANSION_VERSION if strategy_id in EXPANSION_IDS else VERSION
 
 
 def scope_version():
+    from scanner import positional_paper
     from scanner.paper_scope import all_enabled
 
+    if positional_paper.enabled():
+        return positional_paper.VERSION
     return EXPANSION_VERSION if all_enabled() else VERSION
 
 

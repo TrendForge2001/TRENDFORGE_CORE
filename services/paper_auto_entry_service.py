@@ -413,7 +413,9 @@ class PaperAutoEntryService:
 
         from services.basket_paper_plan import STRATEGY_IDS as BASKET_IDS
 
-        if active(candidate.get("strategy_id")) or candidate.get("strategy_id") in BASKET_IDS:
+        from services.positional_paper_plan import supported as positional_plan
+
+        if active(candidate.get("strategy_id")) or candidate.get("strategy_id") in BASKET_IDS or positional_plan(candidate.get("paper_plan")):
             from services.approved_admission import evaluate
 
             try:

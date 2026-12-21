@@ -194,6 +194,10 @@ class StrategyPaperMonitorService:
         now: datetime,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         _, interval, period = self.scanner._mode_config(mode, None)
+        from services import positional_paper_plan
+
+        if any(positional_paper_plan.supported(getattr(self._positions(self.paper_service).get(row["symbol"]), "paper_plan", None)) for row in positions):
+            period = "900d"
         symbols = [row["symbol"] for row in positions]
         frames, failures = self.scanner.market_data.batch_candles_with_errors(
             symbols,
@@ -269,7 +273,9 @@ class StrategyPaperMonitorService:
                     from indicators.approved_strategies import add_native
                     from services.basket_paper_plan import NET_VOLUME_VERSIONS
 
-                    if actual.paper_plan.get("policy_version") in NET_VOLUME_VERSIONS:
+                    if positional_paper_plan.supported(actual.paper_plan):
+                        frame = positional_paper_plan.prepare(completed, actual.paper_plan, now)
+                    elif actual.paper_plan.get("policy_version") in NET_VOLUME_VERSIONS:
                         from scanner.netvol_ema_rsi_pivot import add_indicators
 
                         frame = add_indicators(frame)

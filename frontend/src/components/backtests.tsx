@@ -747,12 +747,14 @@ export default function Backtests({ onLaunch }: { onLaunch: () => void }) {
           )}
           <section className="panel analytics-card">
             <h2>Performance summary</h2>
+            {report?.history_alignment?.coverage_warning && <p role="status" className="warning">{report.history_alignment.coverage_warning}</p>}
             <table className="tf-facts" aria-label="Backtest performance">
               <thead><tr><th>Metric</th><th>Value</th><th>Basis</th></tr></thead>
               <tbody>
                 {cards.map(({ label, value, detail, color }) => <tr key={label}>
                   <th scope="row">{label}</th><td className={`mono ${color ?? ""}`}>{value}</td><td>{detail}</td>
                 </tr>)}
+                {report?.history_alignment?.start_date && <tr><th scope="row">Observed history</th><td>{ist(report.history_alignment.start_date, true)} – {ist(report.history_alignment.end_date, true)}</td><td>{report.history_alignment.requested_start_date ? `Requested from ${ist(report.history_alignment.requested_start_date, true)}` : "Recorded common history window"}</td></tr>}
                 <tr><th scope="row">Universe coverage</th><td>{fmt(metrics.included, 0)} / {fmt(account?.requested_symbols, 0)}</td>
                   <td>{excluded.length ? `${excluded.length} excluded` : "Included symbols"}</td></tr>
               </tbody>

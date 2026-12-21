@@ -227,11 +227,15 @@ class PaperTradingService:
         from services.basket_paper_plan import VERSION as basket_version
 
         plan = getattr(order, "paper_plan", None)
+        from services import positional_paper_plan
+        from scanner.positional_paper import NETVOL
+
         # _order_values above validates the full versioned plan and economics.
         if (
             isinstance(plan, dict)
             and getattr(order, "strategy_id", None) in basket_ids
-            and plan.get("policy_version") in {basket_version, EXPANSION_VERSION}
+            and (plan.get("policy_version") in {basket_version, EXPANSION_VERSION}
+                 or (positional_paper_plan.supported(plan) and plan["strategy_id"] == NETVOL))
         ):
             from services.approved_admission import economics
 

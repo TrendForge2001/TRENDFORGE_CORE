@@ -361,7 +361,25 @@ class PortfolioBacktestService:
         try:
             if alignment_progress:
                 alignment_progress()
-            aligned, alignment = align_history(enriched)
+            aligned, alignment = align_history(enriched, preserve_window=True)
+            from scanner.weekly_floor import local_now
+            from services.research_history import cutoff as requested_cutoff
+
+            requested_start = requested_cutoff(local_now(now), period)
+            actual_start = pd.Timestamp(alignment["start_date"])
+            alignment["requested_start_date"] = requested_start.isoformat()
+            alignment["requested_period"] = period
+            alignment["requested_window_covered"] = (
+                actual_start <= requested_start + pd.Timedelta(days=7)
+            )
+            alignment["coverage_warning"] = (
+                None
+                if alignment["requested_window_covered"]
+                else (
+                    "Observed history starts after the requested evaluation window; "
+                    "results do not represent the full requested period."
+                )
+            )
             alignment["excluded_symbols"].extend(unavailable)
             if progress:
                 progress("simulation", len(requested))

@@ -861,7 +861,26 @@ STRATEGIES += tuple(
     )
     for key, (name, indicators, entry, stop, target) in EXPANSION_SETUPS.items()
 )
-_BY_ID = {**_SUSPENDED_BY_ID, **_RETIRED_BY_ID,
+from scanner import positional_paper as positional_scope
+
+_FROZEN_BY_ID = {}
+if positional_scope.enabled():
+    REGISTRY_VERSION = "strategy-v22-selected-positional-paper"
+    _FROZEN_BY_ID = {
+        item.strategy_id: replace(item, paper_eligible=False,
+                                 implementation_status="frozen_research")
+        for item in STRATEGIES if item.strategy_id in positional_scope.FROZEN
+    }
+    selected = {item.strategy_id: item for item in (*_PRE_SCOPE_STRATEGIES, *STRATEGIES)}
+    STRATEGIES = tuple(
+        replace(selected[key], paper_eligible=True,
+                implementation_status=(selected[key].implementation_status
+                                       if key in positional_scope.EMA_IDS else "dedicated_paper"),
+                notes=(*selected[key].notes,
+                       "Owner-selected forward paper profile; historical performance is not certified."))
+        for key in sorted(positional_scope.IDS)
+    )
+_BY_ID = {**_SUSPENDED_BY_ID, **_RETIRED_BY_ID, **_FROZEN_BY_ID,
           **{item.strategy_id: item for item in STRATEGIES}}
 
 # UI choices are separate from historical definitions and exit-only lineage.
@@ -927,6 +946,7 @@ def registry_readiness() -> dict[str, Any]:
             for item in STRATEGIES
         ),
         "paused_strategy_ids": sorted(_SUSPENDED_BY_ID),
+        "frozen_research_strategy_ids": sorted(_FROZEN_BY_ID),
         "research_ema_pivot_scanners": sum(
             item.strategy_id in {row.strategy_id for row in EMA_PIVOT_STRATEGIES}
             for item in STRATEGIES

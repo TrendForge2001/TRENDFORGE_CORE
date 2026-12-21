@@ -184,7 +184,13 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
         plan.get("strategy_id") in BASKET_IDS
         and plan.get("policy_version") == NETVOL_BASKET_VERSION
     )
+    from scanner.positional_paper import NETVOL
+    from services import positional_paper_plan
     from services.basket_paper_plan import EXPANSION_IDS, EXPANSION_VERSION
+
+    netvol_basket = netvol_basket or (
+        positional_paper_plan.supported(plan) and plan["strategy_id"] == NETVOL
+    )
 
     fixed_basket = netvol_basket or (
         plan.get("strategy_id") in EXPANSION_IDS
@@ -242,6 +248,15 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
         if gemini
         else min(policy["staged_risk_percent"], policy["risk_per_trade_percent"]) / 100
     )
+    from scanner import positional_paper
+
+    if positional_paper.enabled() and plan.get("strategy_id") in positional_paper.IDS:
+        # A restored canonical strategy must not override the shared account risk cap.
+        fraction = min(
+            fraction,
+            policy["risk_per_trade_percent"] / 100,
+            policy["staged_risk_percent"] / 100,
+        )
     risk_budget = max(0, state["equity"]) * fraction
     initial_budget = policy["capital"] * (
         fraction if gemini else policy["risk_per_trade_percent"] / 100

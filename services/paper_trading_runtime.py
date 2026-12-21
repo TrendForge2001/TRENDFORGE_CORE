@@ -436,8 +436,10 @@ class PaperTradingRuntime:
         from services.approved_paper_plan import is_approved
 
         plan = getattr(position, "paper_plan", None)
+        from services.positional_paper_plan import targets_allowed
+
         if is_approved(plan) and not plan.get("stop_is_resting_order"):
-            if position.target2 and (
+            if targets_allowed(plan) and position.target2 and (
                 (side in {"SELL", "SHORT"} and ltp <= position.target2)
                 or (side not in {"SELL", "SHORT"} and ltp >= position.target2)
             ):
@@ -562,6 +564,8 @@ class PaperTradingRuntime:
             marked_pnls,
             {symbol for symbol, reason in reasons.items() if reason is not None},
         )
+        from services.positional_paper_plan import targets_allowed
+
         closed = []
         for symbol, position in list(self.portfolio.positions.items()):
             if symbol not in marks:
@@ -576,6 +580,7 @@ class PaperTradingRuntime:
             plan = getattr(position, "paper_plan", None)
             if (
                 plan
+                and targets_allowed(plan)
                 and plan.get("partial_target")
                 and not plan["partial_taken"]
                 and reason

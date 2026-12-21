@@ -73,6 +73,7 @@ export type Report = {
   scanner_counts?: Evidence;
   entry_gate_summary?: EntryGateSummary[];
   history_alignment?: {
+    start_date?: string; end_date?: string; requested_start_date?: string; coverage_warning?: string | null;
     included_symbols?: string[];
     excluded_symbols?: { symbol: string; reason: string }[];
   };
@@ -88,6 +89,7 @@ export type Batch = BatchSummary & {
   scan_recheck?: { batch_id: string; rows: Evidence[] } | null;
 };
 export type Strategy = {
+  execution_profile?: { universe: string; mode: string; horizon: string; interval: string } | null;
   strategy_id: string;
   name: string;
   description: string;

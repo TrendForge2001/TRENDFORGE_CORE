@@ -7,11 +7,13 @@ import pandas as pd
 
 from scanner import approved_strategies as rules
 from services import basket_paper_plan as basket
+from services import positional_paper_plan as positional
 
 
 def is_approved(plan):
     return isinstance(plan, dict) and (
-        plan.get("policy_version") in rules.SUPPORTED_VERSIONS
+        positional.supported(plan)
+        or plan.get("policy_version") in rules.SUPPORTED_VERSIONS
         or (
             plan.get("policy_version") in basket.SUPPORTED_VERSIONS
             and plan.get("strategy_id") in basket.STRATEGY_IDS
@@ -22,6 +24,8 @@ def is_approved(plan):
 def from_signal(key, plan, entry):
     if not is_approved(plan) or plan.get("strategy_id") != key:
         raise ValueError("Approved rule execution plan required")
+    if positional.supported(plan):
+        return positional.at_fill(plan["signal_evidence"], entry)
     if key in basket.STRATEGY_IDS:
         return basket.plan_at_fill(plan, entry)
     source = plan.get("signal_evidence")
@@ -42,10 +46,20 @@ def from_signal(key, plan, entry):
 
 
 def validate(key, plan, *, entry, stop, target, mode, restoring=False):
+    from scanner import positional_paper
     from services.approved_admission import economics
 
-    is_basket = key in basket.STRATEGY_IDS
-    current_version = basket.current_version(key) if is_basket else rules.VERSION
+    if not restoring and positional_paper.enabled() and key not in positional_paper.IDS:
+        raise ValueError("New paper entries require a selected positional strategy")
+    is_custom = positional.supported(plan)
+    is_basket = key in basket.STRATEGY_IDS or is_custom
+    current_version = (
+        positional.VERSION
+        if is_custom
+        else basket.current_version(key)
+        if is_basket
+        else rules.VERSION
+    )
     if not restoring and (
         not isinstance(plan, dict) or plan.get("policy_version") != current_version
     ):
@@ -148,7 +162,9 @@ def advance(runtime, symbol, previous, row):
         if plan.get("last_candle_at") and stamp <= pd.Timestamp(plan["last_candle_at"]):
             return None
         plan["stoploss"] = position.stoploss
-        if position.strategy_id in basket.STRATEGY_IDS:
+        if positional.supported(plan):
+            reason = positional.closed_exit(previous, row, plan)
+        elif position.strategy_id in basket.STRATEGY_IDS:
             reason = basket.closed_exit(previous, row, plan)
         else:
             context = rules.context_for(
@@ -185,9 +201,14 @@ def observe_opening(runtime, symbol, previous, current):
             return plan["pending_exit_reason"]
         if pd.Timestamp(current.name).date() < pd.Timestamp(position.entry_at).date():
             return None
-        if plan.get("policy_version") not in (
-            basket.NET_VOLUME_VERSIONS | {basket.EXPANSION_VERSION}
-        ) and rules.opening_exit(previous, current, plan):
+        opening_exit = (
+            positional.opening_exit(previous, current, plan)
+            if positional.supported(plan)
+            else plan.get("policy_version")
+            not in (basket.NET_VOLUME_VERSIONS | {basket.EXPANSION_VERSION})
+            and rules.opening_exit(previous, current, plan)
+        )
+        if opening_exit:
             plan["pending_exit_reason"] = "RSI_GAP_OPEN_EXIT"
             runtime.trades.update_paper_plan(
                 runtime._trade_ids[symbol], plan, position.stoploss

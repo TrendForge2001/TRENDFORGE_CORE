@@ -104,6 +104,7 @@ def _request(raw, now):
         not in {
             "start_net_volume_paper",
             "start_all_strategies_paper",
+            "start_positional_paper",
             "validate_then_start",
             "review_validation",
             "retry_failed_validation",
@@ -220,11 +221,15 @@ async def run_paper_operator_request(
             LOG.warning("paper_operator_request phase=already_consumed replay=false")
             return
         if auto.get("enabled") is True:
-            record("already_enabled", automation_enabled=True)
-            return
+            if command["action"] != "start_positional_paper":
+                record("already_enabled", automation_enabled=True)
+                return
+            automation.configure(False)
+            generation = automation.status().get("control_generation")
         if command["action"] in {
             "start_net_volume_paper",
             "start_all_strategies_paper",
+            "start_positional_paper",
         }:
             from scanner.netvol_ema_rsi_pivot import STRATEGY_ID
 
@@ -244,7 +249,14 @@ async def run_paper_operator_request(
             if missing:
                 record("net_volume_start_blocked", failed_checks=missing)
                 return
+            from scanner import positional_paper
             from scanner.paper_scope import ALL_IDS, all_enabled
+
+            selected_positional = command["action"] == "start_positional_paper"
+            if selected_positional and not positional_paper.enabled():
+                record("selected_positional_scope_not_enabled")
+                return
+            selected_ids = sorted(positional_paper.IDS) if selected_positional else None
 
             start_all = command["action"] == "start_all_strategies_paper"
             if start_all and not all_enabled():
@@ -254,15 +266,30 @@ async def run_paper_operator_request(
                 True,
                 universe="NIFTY 500",
                 symbols=None,
-                strategy_ids=sorted(ALL_IDS) if start_all else [STRATEGY_ID],
+                strategy_ids=selected_ids
+                or (sorted(ALL_IDS) if start_all else [STRATEGY_ID]),
                 admission_mode="net_volume",
                 confirm_render_executor=True,
                 expected_control_generation=generation,
             )
             record(
-                "all_strategies_started" if start_all else "net_volume_started",
+                "positional_strategies_started"
+                if selected_positional
+                else "all_strategies_started"
+                if start_all
+                else "net_volume_started",
                 automation_enabled=True,
-                target_strategy_count=len(ALL_IDS) if start_all else 1,
+                target_strategy_count=len(selected_ids)
+                if selected_ids
+                else len(ALL_IDS)
+                if start_all
+                else 1,
+                execution_profiles=positional_paper.PROFILES
+                if selected_positional
+                else None,
+                frozen_research_strategy_ids=sorted(positional_paper.FROZEN)
+                if selected_positional
+                else [],
             )
             return
         request = {

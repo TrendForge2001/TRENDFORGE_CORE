@@ -69,8 +69,9 @@ def test_actual_portfolio_service_recovers_the_reported_alignment_error():
     )
     validate_result(result)
     assert result["status"] == "completed"
-    assert result["symbols"] == ["A", "B"]
-    assert result["history_alignment"]["bars"] == len(raw) - 10
+    assert result["symbols"] == ["A"]
+    assert result["history_alignment"]["bars"] == len(raw)
+    assert result["history_alignment"]["excluded_symbols"][0]["symbol"] == "B"
 
 
 def test_missing_stock_is_reported_while_other_stocks_backtest():

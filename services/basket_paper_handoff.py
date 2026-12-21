@@ -194,7 +194,7 @@ def deliver(repository, auto_entry, quotes, *, now, stopped_at, guard, scanner):
                 "source_scan_run_id": run["id"],
                 "entry_bar_at": scope["candle_at"],
                 "automation_quote_at": quote["timestamp"],
-                "technical_mode": "swing",
+                "technical_mode": plan["mode"],
                 "admission_mode": "basket_paper",
                 "execution_eligible": True,
                 "signal": {

@@ -66,19 +66,19 @@ def evaluate(auto, candidate, *, now):
         unrealized += float(auto._value(position, "pnl"))
     count_fn = getattr(repository, "entries_for_date", None)
     daily_count = count_fn(day) if callable(count_fn) else 0
-    state = dict(
-        symbol_open=symbol in auto._open_symbols(),
-        symbol_entered_today=auto._traded_today(symbol, day),
-        open_positions=len(positions),
-        daily_entries=daily_count,
-        daily_realized_loss=auto._daily_realized_loss(day),
-        daily_realized_pnl=auto._daily_realized_pnl(day),
-        unrealized_pnl=unrealized,
-        equity=policy["capital"] + realized + unrealized,
-        realized_pnl=realized,
-        committed=committed,
-        open_entry_fees=remaining_fees,
-    )
+    state = {
+        "symbol_open": symbol in auto._open_symbols(),
+        "symbol_entered_today": auto._traded_today(symbol, day),
+        "open_positions": len(positions),
+        "daily_entries": daily_count,
+        "daily_realized_loss": auto._daily_realized_loss(day),
+        "daily_realized_pnl": auto._daily_realized_pnl(day),
+        "unrealized_pnl": unrealized,
+        "equity": policy["capital"] + realized + unrealized,
+        "realized_pnl": realized,
+        "committed": committed,
+        "open_entry_fees": remaining_fees,
+    }
     result = admit(
         policy,
         plan=plan,
@@ -89,6 +89,11 @@ def evaluate(auto, candidate, *, now):
         allocation=candidate.get("allocated_budget"),
     )
     reasons = [*result["reasons"], *limits["reasons"]]
+    from services.positional_paper_signals import entry_blocker
+
+    blocked = entry_blocker(key, symbol, plan.get("signal_evidence", {}), now)
+    if blocked:
+        reasons.append(blocked)
     if not candidate.get("execution_eligible", candidate.get("eligible", False)):
         reasons.append("scanner_not_eligible")
     if candidate.get("error"):

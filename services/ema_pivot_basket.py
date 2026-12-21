@@ -206,6 +206,15 @@ def scan_batch(
     expected = _expected_bar(now, "1d")
     if expected.date().isoformat() != candle_at:
         raise ValueError("The completed daily session changed. Restart the basket scan")
+    from scanner import positional_paper
+    nifty50 = None
+    if positional_paper.enabled():
+        from providers.stock_list_catalog import operational_catalog
+
+        membership = operational_catalog().load("NIFTY 50")
+        nifty50 = {row["symbol"] for row in membership["members"]}
+        if not 45 <= len(nifty50) <= 55:
+            raise ValueError("Official NIFTY 50 constituent evidence unavailable")
     rows = []
     for symbol in symbols:
         try:
@@ -222,7 +231,12 @@ def scan_batch(
                 raise ValueError(
                     "Latest completed daily candle or valid OHLCV unavailable"
                 )
-            result = evaluate(bars, strategy_id=strategy_id)
+            if positional_paper.enabled():
+                from services.positional_paper_signals import evaluate as positional_evaluate
+
+                result = positional_evaluate(bars, symbol, strategy_id=strategy_id, now=now, nifty50=nifty50)
+            else:
+                result = evaluate(bars, strategy_id=strategy_id)
             if result.get("strategy_candidates"):
                 result["strategy_candidates"] = [
                     {"symbol": symbol, **item} for item in result["strategy_candidates"]

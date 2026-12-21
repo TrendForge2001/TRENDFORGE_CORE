@@ -7,6 +7,7 @@ import re
 import threading
 import time
 from datetime import UTC, datetime
+from functools import lru_cache
 from html.parser import HTMLParser
 
 from config.stock_lists import NSE_ALL_INDICES, NSE_INDEX_CATALOG, resolve_stock_list
@@ -153,6 +154,7 @@ class StockListCatalogProvider:
         self.cache, self.cached_at, self.retry_after = {}, {}, {}
         self.lock = threading.Lock()
         from providers.nse_all_index_members import NSEAllIndexMembers
+
         self.all_indices = NSEAllIndexMembers(nse)
 
     def _get(self, url):
@@ -169,9 +171,13 @@ class StockListCatalogProvider:
         name, definition = resolve_stock_list(label)
         base = definition.base
         if definition.kind == "index" and base not in INDEX_REFERENCES:
-            payload = {"source": "NSE_ALL_INDICES_CATALOG", "stale": False,
-                       "catalog_as_of": NSE_INDEX_CATALOG["as_of"], "members": [],
-                       "source_warning": "Reference index; no standalone equity stock list"}
+            payload = {
+                "source": "NSE_ALL_INDICES_CATALOG",
+                "stale": False,
+                "catalog_as_of": NSE_INDEX_CATALOG["as_of"],
+                "members": [],
+                "source_warning": "Reference index; no standalone equity stock list",
+            }
         elif base in INDEX_REFERENCES:
             payload = {
                 "source": "CURATED_INDEX_REFERENCES",
@@ -318,3 +324,13 @@ class StockListCatalogProvider:
             return p
         except (OSError, ValueError, KeyError, TypeError):
             return None
+
+
+@lru_cache(maxsize=1)
+def operational_catalog():
+    """One server-owned constituent cache shared by API and paper services."""
+    from providers.nse_broad_market_constituents import (
+        NSEBroadMarketConstituentProvider,
+    )
+
+    return StockListCatalogProvider(NSEBroadMarketConstituentProvider())

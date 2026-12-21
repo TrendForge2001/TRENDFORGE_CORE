@@ -11,13 +11,23 @@ def preview(row, policy):
     if row.get("status") != "candidate" or not row.get("signal_evidence"):
         raise ValueError("A qualifying saved setup is required for a cost estimate")
     raw = float(row["signal_close"])
-    costs = policy["costs"]["swing"]
+    from scanner import positional_paper
+
+    key = row.get("strategy_id") or row["signal_evidence"].get("strategy_id")
+    mode = (
+        positional_paper.PROFILES[key]["mode"]
+        if positional_paper.enabled() and key in positional_paper.IDS
+        else "swing"
+    )
+    costs = policy["costs"][mode]
     entry = execution_costs.fill(raw, 1, costs, opening=True)
     budget = min(
         basket_paper_plan.FIXED_ALLOCATION,
         policy["capital"] * min(0.5, policy["max_capital_per_trade_percent"] / 100),
     )
-    if budget + 1e-6 < basket_paper_plan.FIXED_ALLOCATION:
+    if (
+        not positional_paper.enabled() or key == positional_paper.NETVOL
+    ) and budget + 1e-6 < basket_paper_plan.FIXED_ALLOCATION:
         raise ValueError("Account policy cannot fund the fixed 50,000 allocation")
     plan = basket_paper_plan.plan_at_fill(
         {
@@ -31,7 +41,35 @@ def preview(row, policy):
         },
         entry,
     )
-    quantity = math.floor(budget / (entry + execution_costs.fee(entry, 1, costs)))
+    if positional_paper.enabled() and key != positional_paper.NETVOL:
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        from services.paper_admission_policy import admit
+
+        estimate = admit(
+            policy,
+            plan=plan,
+            score=100,
+            confidence=100,
+            now=datetime.now(ZoneInfo("Asia/Kolkata")),
+            state={
+                "symbol_open": False,
+                "symbol_entered_today": False,
+                "open_positions": 0,
+                "daily_entries": 0,
+                "daily_realized_loss": 0,
+                "daily_realized_pnl": 0,
+                "unrealized_pnl": 0,
+                "equity": policy["capital"],
+                "realized_pnl": 0,
+                "committed": 0,
+                "open_entry_fees": 0,
+            },
+        )
+        quantity = estimate["quantity"]
+    else:
+        quantity = math.floor(budget / (entry + execution_costs.fee(entry, 1, costs)))
     if quantity < (2 if (plan.get("annual") or plan.get("partial_exits")) else 1):
         raise ValueError("The allocation cannot fund the required whole shares")
     legs = (

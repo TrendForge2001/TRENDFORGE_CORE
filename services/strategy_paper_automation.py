@@ -20,6 +20,7 @@ import pandas as pd
 from config.scanner_capacity import MAX_SCAN_SYMBOLS, SCAN_BATCH_SIZE
 from core.deployment_role import cloud_read_only, on_render
 from providers.kite_paper_quotes import FreshKitePaperQuotes
+from scanner import positional_paper
 from scanner.approved_strategies import active as approved_active
 from scanner.ema_pivot_setups import EMA_PIVOT_SETUPS
 from scanner.multi_strategy_engine import CONFIRMATION_ONLY, requires_review
@@ -92,8 +93,11 @@ class StrategyPaperAutomation:
         try:
             allowed = self._executable_strategy_ids()
             from scanner.paper_scope import all_enabled
+            from scanner.positional_paper import enabled as positional_enabled
 
-            self._net_volume_only = allowed == NETVOL_IDS or all_enabled()
+            self._net_volume_only = (
+                allowed == NETVOL_IDS or all_enabled() or positional_enabled()
+            )
             configured = os.getenv("TRENDFORGE_PAPER_STRATEGY_IDS")
             if configured is not None:
                 self._allowed_strategy_ids = ()
@@ -234,9 +238,19 @@ class StrategyPaperAutomation:
                 if strategy_ids is not None and (
                     not strategy_ids
                     or not set(strategy_ids).issubset(eligible_ids())
-                    or (len(strategy_ids) > 1 and set(strategy_ids) != ALL_IDS)
+                    or (
+                        len(strategy_ids) > 1
+                        and set(strategy_ids)
+                        != (
+                            positional_paper.IDS
+                            if positional_paper.enabled()
+                            else ALL_IDS
+                        )
+                    )
                 ):
-                    raise ValueError("Choose one enabled paper strategy or all six")
+                    raise ValueError(
+                        "Choose one enabled strategy or the complete selected basket"
+                    )
                 if (
                     universe != "NIFTY 500"
                     or symbols is not None
@@ -246,7 +260,15 @@ class StrategyPaperAutomation:
                         "Net Volume paper execution requires "
                         "the full NIFTY 500 long-only scope"
                     )
-                strategy_ids, admission_mode = strategy_ids or [NETVOL_ID], "net_volume"
+                strategy_ids, admission_mode = (
+                    strategy_ids
+                    or (
+                        sorted(eligible_ids())
+                        if positional_paper.enabled()
+                        else [NETVOL_ID]
+                    ),
+                    "net_volume",
+                )
             if self._allowed_strategy_ids == ():
                 raise ValueError("Configured paper strategy scope is invalid")
             if self._allowed_strategy_ids is not None:
@@ -597,7 +619,12 @@ class StrategyPaperAutomation:
                         self._allowed_strategy_ids is None
                         or row["strategy_id"] in self._allowed_strategy_ids
                     ),
-                    "entry_policy": "net_volume_basket_quote_admission"
+                    "execution_profile": positional_paper.PROFILES.get(
+                        row["strategy_id"]
+                    ),
+                    "entry_policy": "owner_selected_positional_paper"
+                    if positional_paper.enabled()
+                    else "net_volume_basket_quote_admission"
                     if self._net_volume_only
                     else "validated_next_candle_paper_trigger"
                     if row.get("family") == "ema_pivot_research"
