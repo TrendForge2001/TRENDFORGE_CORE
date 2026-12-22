@@ -17,6 +17,7 @@ import re
 from datetime import UTC, datetime, time
 
 from core.deployment_role import cloud_read_only, on_render
+from scanner import positional_risk
 from scanner.strategy_registry import REGISTRY_VERSION
 from scanner.strategy_scope import active_modes
 from services.paper_startup_probe import paper_session_probe
@@ -287,6 +288,11 @@ async def run_paper_operator_request(
                 execution_profiles=positional_paper.PROFILES
                 if selected_positional
                 else None,
+                risk_controls=(
+                    positional_risk.controls()
+                    if positional_paper.risk_enabled()
+                    else None
+                ),
                 frozen_research_strategy_ids=sorted(positional_paper.FROZEN)
                 if selected_positional
                 else [],

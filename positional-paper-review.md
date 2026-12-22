@@ -24,3 +24,13 @@ Earlier six-month results are not rewritten or relabelled as two-year evidence. 
 ## Activation
 
 `TRENDFORGE_POSITIONAL_PAPER_ENABLED=true` activates the selected catalog and freezes the four daily strategies. Production uses one replay-resistant `start_positional_paper` command after normal execution-readiness checks. The flag defaults off for historical compatibility; durable position plans have distinct versions and remain restorable independently of the current entry scope.
+
+## Approved risk-control deployment (22 December 2026)
+
+The owner chose the recommended first phase: retain all current structural stops, profit targets and universes; leave NIFTY 100/200 comparison for separate research. No stop-band or target experiments are silently activated.
+
+For new selected paper entries only, `TRENDFORGE_POSITIONAL_RISK_ENABLED=true` activates registry `strategy-v23-positional-risk` and a separately versioned risk policy. Every selected strategy, including weekly NET VOLUME, uses at most 0.5% of marked equity as planned risk, a 3.5% sizing-distance floor, and a 33.3% maximum position value (or a stricter account limit). Fees, modeled adverse stop slippage and delivery charges reduce whole-share quantity. A sizing floor never shifts the actual structural stop. Fixed ₹50,000 admission is removed for these new plans. There is no automatic increase to 1.5%–2%.
+
+All four profiles require current completed NIFTY 50 daily data with close >= EMA50 and RSI14 >=48. Missing/stale evidence blocks new entries. A server-owned short-lived index cache is invalidated when the completed session changes. Automated admission and the final supervised paper-opening boundary both enforce the gate and quantity limits. Entries below ₹100 are rejected across the selected profiles. Entry gates do not apply to exits.
+
+Previously saved plans keep their recorded stops, partial targets, final targets and conditional exits, including the old allocation metadata for audit/restore purposes. Previous historical backtests are not relabelled as executions of the new paper policy. This patch does not establish reduced realized losses; gaps or conditional-stop delays can exceed planned risk.

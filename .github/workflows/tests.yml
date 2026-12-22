@@ -217,6 +217,8 @@ jobs:
             webapp/workspace_layout.py tests/test_intraday_shorts.py
             webapp/market_colours.py tests/test_short_setups_execution.py
             scanner/portfolio_policy.py backtest/portfolio_engine.py
+            scanner/positional_risk.py services/positional_risk_gate.py
+            tests/test_positional_risk_controls.py
             scanner/positional_paper.py services/positional_paper_plan.py
             services/positional_paper_signals.py tests/test_selected_positional_paper.py
             services/portfolio_backtest_service.py api/portfolio_backtest_router.py

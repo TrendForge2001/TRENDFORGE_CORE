@@ -38,6 +38,7 @@ class PaperAutoEntryService:
 
         defaults = policy_environment()
         self.paper_service = paper_service
+        self.regime_gate: Any = None
         self.notifications = notifications
         self.enabled = (
             self._env_enabled(

@@ -865,7 +865,8 @@ from scanner import positional_paper as positional_scope
 
 _FROZEN_BY_ID = {}
 if positional_scope.enabled():
-    REGISTRY_VERSION = "strategy-v22-selected-positional-paper"
+    REGISTRY_VERSION = ("strategy-v23-positional-risk" if positional_scope.risk_enabled()
+                        else "strategy-v22-selected-positional-paper")
     _FROZEN_BY_ID = {
         item.strategy_id: replace(item, paper_eligible=False,
                                  implementation_status="frozen_research")
@@ -876,6 +877,11 @@ if positional_scope.enabled():
         replace(selected[key], paper_eligible=True,
                 implementation_status=(selected[key].implementation_status
                                        if key in positional_scope.EMA_IDS else "dedicated_paper"),
+                risk_rules=(
+                    ("New paper entries: at most 0.5% equity planned risk including modeled costs; 3.5% sizing floor; 33.3% position-value cap. No fixed allocation.",
+                     "All new selected longs require completed NIFTY 50 close >= daily EMA50 and RSI14 >=48; missing evidence blocks entry.")
+                    if positional_scope.risk_enabled() else selected[key].risk_rules
+                ),
                 notes=(*selected[key].notes,
                        "Owner-selected forward paper profile; historical performance is not certified."))
         for key in sorted(positional_scope.IDS)

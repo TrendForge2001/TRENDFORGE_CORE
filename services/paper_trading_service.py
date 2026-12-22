@@ -55,6 +55,7 @@ class PaperTradingService:
     ) -> None:
         self.runtime = runtime or PaperTradingRuntime()
         self.notifications = notifications
+        self.regime_gate: Any = None
         self.enabled = (
             _enabled("TRENDFORGE_PAPER_TRADING_ENABLED", False)
             if enabled is None
@@ -192,6 +193,10 @@ class PaperTradingService:
             raise PaperTradingStorageError(message)
 
         with getattr(self.runtime, "_state_lock", nullcontext()):
+            from scanner.positional_paper import risk_enabled
+
+            if risk_enabled():
+                self._check_selected_risk_entry(order, now=now)
             if os.getenv("TRENDFORGE_PAPER_POLICY_VERSION") == "pc-paper-v1":
                 self._check_pc_order(order, now=now)
             trade_id = self.runtime.open(order, now=now)
@@ -201,6 +206,41 @@ class PaperTradingService:
             "trade_id": trade_id,
             **self.snapshot(),
         }
+
+    def _check_selected_risk_entry(self, order, *, now):
+        """Recheck cost-aware quantity and index evidence at the final entry boundary."""
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        from scanner import positional_risk
+        from services.approved_admission import evaluate
+        from services.paper_auto_entry_service import PaperAutoEntryService
+
+        plan = getattr(order, "paper_plan", None)
+        if not positional_risk.active(plan):
+            raise ValueError("A current risk-based positional plan is required")
+        price, quantity, stop, target = self.runtime._order_values(order)
+        checker = getattr(self, "_risk_entry_checker", None)
+        if checker is None:
+            checker = self._risk_entry_checker = PaperAutoEntryService(self)
+        checker.regime_gate = getattr(self, "regime_gate", None)
+        current = now or datetime.now(ZoneInfo("Asia/Kolkata"))
+        current = (
+            current.replace(tzinfo=ZoneInfo("Asia/Kolkata"))
+            if current.tzinfo is None
+            else current.astimezone(ZoneInfo("Asia/Kolkata"))
+        )
+        candidate = {
+            "symbol": order.symbol, "strategy_id": order.strategy_id,
+            "technical_mode": order.trade_mode,
+            "paper_plan": plan, "execution_eligible": True,
+            "signal": {"entry": price, "stoploss": stop, "target2": target,
+                       "overall_score": getattr(order, "strategy_score", 100),
+                       "confidence": getattr(order, "consensus_score", 100)},
+        }
+        checked = evaluate(checker, candidate, now=current)
+        if not checked["approved"] or quantity > checked["quantity"]:
+            raise ValueError("Current index, risk or account policy rejects this paper entry")
 
     def _check_pc_order(self, order, *, now):
         """Apply the PC account limits to supervised and automated entries alike."""
@@ -229,11 +269,13 @@ class PaperTradingService:
         plan = getattr(order, "paper_plan", None)
         from services import positional_paper_plan
         from scanner.positional_paper import NETVOL
+        from scanner.positional_risk import active as risk_sized
 
         # _order_values above validates the full versioned plan and economics.
         if (
             isinstance(plan, dict)
             and getattr(order, "strategy_id", None) in basket_ids
+            and not risk_sized(plan)
             and (plan.get("policy_version") in {basket_version, EXPANSION_VERSION}
                  or (positional_paper_plan.supported(plan) and plan["strategy_id"] == NETVOL))
         ):

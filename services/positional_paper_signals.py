@@ -147,6 +147,16 @@ def entry_blocker(key, symbol, evidence, now):
             return "nifty50_membership_unavailable"
         if symbol not in members:
             return "outside_selected_nifty50_universe"
+    if profiles.risk_enabled() and key != profiles.NETVOL:
+        from services.trading_calendar import latest_completed_session
+
+        try:
+            if pd.Timestamp(evidence["signal_at"]).date() != latest_completed_session(
+                now
+            ):
+                return "completed_signal_not_current"
+        except (ValueError, TypeError, KeyError):
+            return "completed_signal_not_current"
     if key == profiles.NETVOL:
         if evidence.get("execution_profile") != profiles.VERSION:
             return "weekly_positional_evidence_required"

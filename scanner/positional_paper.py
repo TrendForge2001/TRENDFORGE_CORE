@@ -2,7 +2,15 @@
 
 import os
 
-VERSION = "selected-positional-paper-v1"
+LEGACY_VERSION = "selected-positional-paper-v1"
+VERSION = (
+    "selected-positional-paper-v2-risk"
+    if (
+        os.getenv("TRENDFORGE_POSITIONAL_RISK_ENABLED", "").lower() == "true"
+        and os.getenv("TRENDFORGE_POSITIONAL_PAPER_ENABLED", "").lower() == "true"
+    )
+    else LEGACY_VERSION
+)
 NETVOL = "tf_netvol_ema_rsi_pivot"
 VWMA = "tf_daily_vwma20_50_rsi_fibonacci_yearly"
 EMA_IDS = frozenset({"tf_medium_ema50_100", "tf_long_ema100_200"})
@@ -45,3 +53,10 @@ FROZEN = frozenset(
 
 def enabled():
     return os.getenv("TRENDFORGE_POSITIONAL_PAPER_ENABLED", "").lower() == "true"
+
+
+def risk_enabled():
+    return (
+        enabled()
+        and os.getenv("TRENDFORGE_POSITIONAL_RISK_ENABLED", "").lower() == "true"
+    )

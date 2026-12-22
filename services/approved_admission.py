@@ -94,6 +94,17 @@ def evaluate(auto, candidate, *, now):
     blocked = entry_blocker(key, symbol, plan.get("signal_evidence", {}), now)
     if blocked:
         reasons.append(blocked)
+    from scanner.positional_paper import risk_enabled
+
+    if risk_enabled():
+        gate = getattr(auto, "regime_gate", None)
+        blocker = (
+            gate.check(now)
+            if gate is not None
+            else "nifty_50_completed_candles_unavailable"
+        )
+        if blocker:
+            reasons.append(blocker)
     if not candidate.get("execution_eligible", candidate.get("eligible", False)):
         reasons.append("scanner_not_eligible")
     if candidate.get("error"):

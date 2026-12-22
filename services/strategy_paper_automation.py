@@ -20,7 +20,7 @@ import pandas as pd
 from config.scanner_capacity import MAX_SCAN_SYMBOLS, SCAN_BATCH_SIZE
 from core.deployment_role import cloud_read_only, on_render
 from providers.kite_paper_quotes import FreshKitePaperQuotes
-from scanner import positional_paper
+from scanner import positional_paper, positional_risk
 from scanner.approved_strategies import active as approved_active
 from scanner.ema_pivot_setups import EMA_PIVOT_SETUPS
 from scanner.multi_strategy_engine import CONFIRMATION_ONLY, requires_review
@@ -176,6 +176,13 @@ class StrategyPaperAutomation:
         self.paper_monitor.quote_provider = self.quotes
         self.strategy_monitor.quote_provider = self.quotes
         self.strategy_monitor.require_fresh_candles = True
+        if (
+            positional_paper.risk_enabled()
+            and getattr(bridge.paper_auto_entry, "regime_gate", None) is None
+        ):
+            from services.positional_risk_gate import RegimeGate
+
+            bridge.paper_auto_entry.regime_gate = RegimeGate(scanner)
         self.staged = StagedPaperExecution(
             bridge.paper_auto_entry, repository, quote_provider
         )
@@ -636,6 +643,9 @@ class StrategyPaperAutomation:
                 }
                 for row in list_strategies()
             ],
+            "risk_controls": (
+                positional_risk.controls() if positional_paper.risk_enabled() else None
+            ),
             "paper_only": True,
             "broker_orders_allowed": False,
             "portfolio_policy": "shared_capital_one_position_per_symbol",

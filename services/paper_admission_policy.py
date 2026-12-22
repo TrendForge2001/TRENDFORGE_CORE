@@ -196,7 +196,14 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
         plan.get("strategy_id") in EXPANSION_IDS
         and plan.get("policy_version") == EXPANSION_VERSION
     )
-    if netvol_basket:
+    from scanner import positional_risk
+
+    revised_risk = positional_risk.active(plan)
+    if revised_risk:
+        equal_basket = fixed_basket = False
+        if entry < positional_risk.MIN_ENTRY_PRICE:
+            reasons.append("entry_below_100_inr")
+    if netvol_basket and not revised_risk:
         from scanner.netvol_ema_rsi_pivot import MIN_PAPER_ENTRY
 
         if entry < MIN_PAPER_ENTRY:
@@ -257,10 +264,14 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
             policy["risk_per_trade_percent"] / 100,
             policy["staged_risk_percent"] / 100,
         )
+    if revised_risk:
+        fraction = min(fraction, positional_risk.RISK_FRACTION)
     risk_budget = max(0, state["equity"]) * fraction
     initial_budget = policy["capital"] * (
         fraction if gemini else policy["risk_per_trade_percent"] / 100
     )
+    if revised_risk:
+        initial_budget = risk_budget
     available = max(
         0,
         min(
@@ -272,10 +283,15 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
     )
     budget = min(
         available,
-        max(0, state["equity"]) * 0.33 if gemini else available,
+        max(0, state["equity"])
+        * (positional_risk.CAPITAL_FRACTION if revised_risk else 0.33)
+        if gemini
+        else available,
         policy["capital"] * policy["max_capital_per_trade_percent"] / 100,
         allocation if allocation is not None else available,
     )
+    if revised_risk:
+        budget = min(budget, max(0, state["equity"]) * positional_risk.CAPITAL_FRACTION)
     if equal_basket or fixed_basket:
         budget = min(budget, policy["capital"] * 0.5)
     if fixed_basket:
@@ -288,7 +304,7 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
     reference_cost = sign * (entry - reference_fill) + execution_costs.fee(
         entry + reference_fill, 1, costs
     )
-    if (gemini or fixed_basket) and plan.get("sizing_distance"):
+    if (gemini or fixed_basket or revised_risk) and plan.get("sizing_distance"):
         reference_cost = max(
             plan["sizing_distance"], sign * (entry - reference_fill)
         ) + execution_costs.fee(entry + reference_fill, 1, costs)

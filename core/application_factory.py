@@ -413,6 +413,14 @@ class ApplicationFactory:
                 self.paper_trading_service(),
                 notifications=self.notification_producer_service(),
             )
+            from scanner.positional_paper import risk_enabled
+
+            if risk_enabled():
+                from services.positional_risk_gate import RegimeGate
+
+                gate = RegimeGate(self.multi_strategy_scanner_service())
+                self._paper_auto_entry.regime_gate = gate
+                self.paper_trading_service().regime_gate = gate
         return self._paper_auto_entry
 
     def strategy_runtime_state_repository(self):

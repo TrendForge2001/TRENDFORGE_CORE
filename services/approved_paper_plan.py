@@ -42,7 +42,9 @@ def from_signal(key, plan, entry):
     result = rules.plan_for(key, row, context, entry=entry)
     if not result:
         raise ValueError("Actual quote invalidates the approved reference or target")
-    return result
+    from scanner import positional_risk
+
+    return positional_risk.apply(result) if positional_risk.active(plan) else result
 
 
 def validate(key, plan, *, entry, stop, target, mode, restoring=False):
@@ -51,6 +53,14 @@ def validate(key, plan, *, entry, stop, target, mode, restoring=False):
 
     if not restoring and positional_paper.enabled() and key not in positional_paper.IDS:
         raise ValueError("New paper entries require a selected positional strategy")
+    from scanner import positional_risk
+
+    if (
+        not restoring
+        and positional_paper.risk_enabled()
+        and not positional_risk.active(plan)
+    ):
+        raise ValueError("New entries require the current risk-based paper policy")
     is_custom = positional.supported(plan)
     is_basket = key in basket.STRATEGY_IDS or is_custom
     current_version = (
@@ -73,6 +83,7 @@ def validate(key, plan, *, entry, stop, target, mode, restoring=False):
     if mode != expected["mode"] or (not is_basket and rules.exit_only(key, mode)):
         raise ValueError("Approved paper direction or mode mismatch")
     for field in (
+        "risk_policy_version",
         "position_sizing",
         "entry_pivot_name",
         "stop_reference_name",

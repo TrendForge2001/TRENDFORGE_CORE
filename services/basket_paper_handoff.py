@@ -44,7 +44,7 @@ def status(repository, stopped_at):
     }
 
 
-def nifty_regime_blocker(scanner, now):
+def nifty_regime_blocker(scanner, now, *, allow_equal=False):
     try:
         with paced_kite_scan():
             frame = scanner.market_data.candles(
@@ -61,10 +61,10 @@ def nifty_regime_blocker(scanner, now):
             return "nifty_50_completed_candles_unavailable"
     except (RuntimeError, ValueError, TypeError, KeyError, AttributeError, OSError):
         return "nifty_50_completed_candles_unavailable"
-    if close <= ema:
-        return "nifty_50_below_or_at_ema50"
-    if rsi <= 48:
-        return "nifty_50_rsi_not_above_48"
+    if close < ema if allow_equal else close <= ema:
+        return "nifty_50_below_ema50" if allow_equal else "nifty_50_below_or_at_ema50"
+    if rsi < 48 if allow_equal else rsi <= 48:
+        return "nifty_50_rsi_below_48" if allow_equal else "nifty_50_rsi_not_above_48"
     return None
 
 
@@ -123,7 +123,17 @@ def deliver(repository, auto_entry, quotes, *, now, stopped_at, guard, scanner):
     from scanner.paper_scope import NET_VOLUME_IDS
 
     is_netvol = scope.get("strategy_id", "tf_netvol_ema_rsi_pivot") in NET_VOLUME_IDS
-    blocked = nifty_regime_blocker(scanner, now) if is_netvol else None
+    from scanner.positional_paper import risk_enabled
+
+    blocked = (
+        auto_entry.regime_gate.check(now)
+        if risk_enabled() and getattr(auto_entry, "regime_gate", None) is not None
+        else "nifty_50_completed_candles_unavailable"
+        if risk_enabled()
+        else nifty_regime_blocker(scanner, now)
+        if is_netvol
+        else None
+    )
     if blocked:
         repository.claim_state(key, "basket_paper_receipt", {"status": blocked})
         return
@@ -143,7 +153,8 @@ def deliver(repository, auto_entry, quotes, *, now, stopped_at, guard, scanner):
 
     mixed_regime = (
         nifty_regime_blocker(scanner, now)
-        if not is_netvol
+        if not risk_enabled()
+        and not is_netvol
         and any(row.get("strategy_id") in NET_VOLUME_IDS for row in candidates)
         else None
     )
@@ -157,12 +168,14 @@ def deliver(repository, auto_entry, quotes, *, now, stopped_at, guard, scanner):
         row_strategy = row.get("strategy_id") or row["signal_evidence"].get(
             "strategy_id", "tf_netvol_ema_rsi_pivot"
         )
-        if row_strategy in NET_VOLUME_IDS and not is_netvol:
+        if row_strategy in NET_VOLUME_IDS and not is_netvol and not risk_enabled():
             reason = mixed_regime
             if reason:
                 skipped.append({"symbol": row["symbol"], "reasons": [reason]})
                 continue
-        if row_strategy in NET_VOLUME_IDS and quote["last_price"] < MIN_PAPER_ENTRY:
+        if (risk_enabled() or row_strategy in NET_VOLUME_IDS) and quote[
+            "last_price"
+        ] < MIN_PAPER_ENTRY:
             skipped.append(
                 {"symbol": row["symbol"], "reasons": ["entry_below_100_inr"]}
             )

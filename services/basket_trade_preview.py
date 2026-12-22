@@ -26,7 +26,8 @@ def preview(row, policy):
         policy["capital"] * min(0.5, policy["max_capital_per_trade_percent"] / 100),
     )
     if (
-        not positional_paper.enabled() or key == positional_paper.NETVOL
+        not positional_paper.risk_enabled()
+        and (not positional_paper.enabled() or key == positional_paper.NETVOL)
     ) and budget + 1e-6 < basket_paper_plan.FIXED_ALLOCATION:
         raise ValueError("Account policy cannot fund the fixed 50,000 allocation")
     plan = basket_paper_plan.plan_at_fill(
@@ -41,7 +42,9 @@ def preview(row, policy):
         },
         entry,
     )
-    if positional_paper.enabled() and key != positional_paper.NETVOL:
+    if positional_paper.enabled() and (
+        key != positional_paper.NETVOL or positional_paper.risk_enabled()
+    ):
         from datetime import datetime
         from zoneinfo import ZoneInfo
 
@@ -68,6 +71,7 @@ def preview(row, policy):
             },
         )
         quantity = estimate["quantity"]
+        budget = estimate["allocation_budget"]
     else:
         quantity = math.floor(budget / (entry + execution_costs.fee(entry, 1, costs)))
     if quantity < (2 if (plan.get("annual") or plan.get("partial_exits")) else 1):

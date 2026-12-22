@@ -5,23 +5,27 @@ import pandas as pd
 from scanner import approved_strategies as approved
 from scanner import netvol_ema_rsi_pivot as netvol
 from scanner import positional_paper as scope
+from scanner import positional_risk as risk_policy
 from scanner import vwma_yearly as vwma
 
 VERSION = scope.VERSION
+SUPPORTED_VERSIONS = {scope.LEGACY_VERSION, risk_policy.PROFILE_VERSION}
 CUSTOM_IDS = frozenset({scope.VWMA, scope.NETVOL})
 
 
 def supported(plan):
     return (
         isinstance(plan, dict)
-        and plan.get("policy_version") == VERSION
+        and plan.get("policy_version") in SUPPORTED_VERSIONS
         and plan.get("strategy_id") in CUSTOM_IDS
     )
 
 
 def at_fill(evidence, entry):
     key = evidence["strategy_id"]
-    if evidence.get("execution_profile") != VERSION or key not in scope.IDS:
+    version = evidence.get("execution_profile")
+    revised = version == risk_policy.PROFILE_VERSION
+    if version not in SUPPORTED_VERSIONS or key not in scope.IDS:
         raise ValueError("An approved positional execution profile is required")
     row = pd.Series(evidence["row"], name=pd.Timestamp(evidence["signal_at"]))
     previous = pd.Series(evidence["previous"])
@@ -33,7 +37,7 @@ def at_fill(evidence, entry):
         plan = approved.plan_for(key, row, context, entry=entry)
         if not plan:
             raise ValueError("Actual price invalidates the EMA plan")
-        return plan
+        return risk_policy.apply(plan) if revised else plan
     if key == scope.NETVOL:
         result = netvol.signal_rows(
             previous, row, weekly=True, tick=0.05, strategy_id=key
@@ -68,7 +72,7 @@ def at_fill(evidence, entry):
         raise ValueError("Unknown positional strategy")
     plan.update(
         strategy_id=key,
-        policy_version=VERSION,
+        policy_version=version,
         signal_evidence=evidence,
         mode=scope.PROFILES[key]["mode"],
         side="LONG",
@@ -80,7 +84,7 @@ def at_fill(evidence, entry):
         partial_exits=plan.get("partial_target") is not None,
         last_candle_at=None,
     )
-    return plan
+    return risk_policy.apply(plan) if revised else plan
 
 
 def prepare(frame, plan, now):
