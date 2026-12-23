@@ -240,7 +240,7 @@ class StockReportService:
                     horizon=settings["horizon"],
                     now=now,
                 )
-                for stamp, row in daily.tail(252).iterrows():
+                for stamp, row in daily.tail(253).iterrows():
                     values = {
                         name: finite(row.get(name))
                         for name in (

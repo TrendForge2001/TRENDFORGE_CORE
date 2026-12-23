@@ -388,7 +388,7 @@ def money(value):
 def stamp(value):
     try:
         return (
-            datetime.fromisoformat(value.replace("Z", "+00:00"))
+            datetime.fromisoformat(value)
             .astimezone(ZoneInfo("Asia/Kolkata"))
             .strftime("%d %b %Y · %H:%M IST")
         )
@@ -433,62 +433,121 @@ def source(company):
         + "<br>Fetched "
         + stamp(company.get("fetched_at"))
         + " · Ratio observation date: "
-        + esc(company.get("facts_as_of") or "Unknown")
+        + esc(company.get("facts_as_of") or "Not supplied by source")
         + "</div>"
     )
 
 
 def hero(report):
-    rating = report.get("rating") or {}
-    verdict = rating.get("rating") or "UNRATED"
-    if verdict in {"INSUFFICIENT_DATA", "NO_DATA"}:
-        verdict = "UNRATED"
-    tone = (
-        "buy"
-        if verdict in {"BUY", "STRONG_BUY"}
-        else "exit"
-        if verdict == "EXIT"
-        else ""
-    )
     technical = report.get("technical") or {}
     price = report["price"]
-    symbol = report["symbol"]
+    plan = report.get("trade_plan") or {}
+    signal = technical.get("signal")
+    verdict = {"BUY": "BUY", "SELL": "SELL", "EXIT": "EXIT"}.get(signal, "WAIT")
+    horizon = {
+        "short_term": "Swing · 1–3 months",
+        "medium_term": "Medium term · 3–6 months",
+        "long_term": "Positional · 6–12 months",
+    }.get(report["horizon"], report["horizon"].replace("_", " ").title())
+    failed = next(
+        (row for row in plan.get("conditions", []) if not row["passed"]), None
+    )
+    reason = (
+        (report.get("market_error") or {}).get("data_reason")
+        or (
+            gate_text(report, failed["condition"])
+            if failed and verdict == "WAIT"
+            else None
+        )
+        or {
+            "BUY": "The strategy entry conditions passed.",
+            "EXIT": "The strategy flagged an exit for an existing position.",
+            "SELL": "The strategy flagged a sell signal.",
+        }.get(verdict)
+        or "Waiting for the strategy to confirm an entry."
+    )
+    levels = (
+        ("Nearest support", plan.get("support")),
+        ("Last completed close", price.get("value")),
+        ("Nearest resistance", plan.get("resistance")),
+    )
+    metrics = "".join(
+        f'<div class="tf-r-metric"><span>{label}</span><strong>{money(value)}</strong></div>'
+        for label, value in levels
+    )
+    tone = {"BUY": "buy", "SELL": "exit", "EXIT": "exit"}.get(verdict, "")
     return (
-        (
-            '<section class="tf-r-card tf-r-hero"><div cl'
-            'ass="tf-r-top"><b>TRENDFORGE</b><span class='
-            '"tf-r-note">'
+        '<section class="tf-r-card tf-r-hero">'
+        f'<div class="tf-r-top"><div><div class="tf-r-name">{esc(report["symbol"])}</div>'
+        f'<div class="tf-r-company">{esc(report["company_name"])}</div></div>'
+        f'<div class="tf-r-verdict {tone}"><strong>{verdict}</strong></div></div>'
+        f'<span class="tf-r-pill">{esc(horizon)}</span><p>{esc(reason)}</p>'
+        f'<div class="tf-r-grid">{metrics}</div>'
+        f'<div class="tf-r-note">{esc(price.get("basis"))} · {esc(price.get("bar_date"))}'
+        f" · {esc(report['strategy']['name'])}</div></section>"
+    )
+
+
+def gate_text(report, key):
+    technical = report.get("technical") or {}
+    values = technical.get("indicators") or {}
+    strategy_id = technical.get("strategy_id") or (
+        report.get("strategy_provenance") or {}
+    ).get("strategy_id")
+    label = key.replace("_", " ").capitalize().replace("Rsi", "RSI")
+    if strategy_id not in {"tf_netvol_ema_rsi_pivot", "tf_netvol_long_term"}:
+        return label
+    keys = {
+        "rsi_momentum": (
+            "RSI_WILDER_14",
+            "requires RSI above 50 and below 70, rising or above its 5-bar average",
+        ),
+        "buying_volume": (
+            "NET_VOLUME",
+            "requires signed volume above 1.2× its prior 20-bar average and a positive 5-bar sum",
+        ),
+    }
+    if key in keys:
+        indicator, threshold = keys[key]
+        return f"{label} ({indian_number(values.get(indicator))} · {threshold})"
+    if key == "ema_trend_and_extension":
+        fast, slow = (50, 100) if strategy_id == "tf_netvol_long_term" else (20, 50)
+        limit = 12 if technical.get("interval") == "1wk" else 8
+        return (
+            f"EMA trend (EMA{fast} {money(values.get(f'EMA_{fast}'))}, "
+            f"EMA{slow} {money(values.get(f'EMA_{slow}'))} · close above both in order "
+            f"and within {limit}% of EMA{fast})"
         )
-        + stamp(report.get("generated_at"))
-        + (
-            '</span></div><br><div class="tf-r-top"><div>'
-            '<div class="tf-r-identity"><span class="tf-r'
-            '-icon">'
+    if key == "headroom_to_first_target":
+        return "Target room requires at least 1.5R to the first resistance target"
+    if "pivot" in key and "reclaim" in key:
+        return "Price must bounce off or reclaim S1, the central pivot, or R1"
+    return label
+
+
+def returns_table(report):
+    candles = report.get("candles") or []
+    if not candles or (latest := finite(candles[-1].get("close"))) is None:
+        return empty("Completed daily closes are unavailable.")
+    rows = []
+    for label, sessions in (
+        ("1 week", 5),
+        ("1 month", 21),
+        ("3 months", 63),
+        ("6 months", 126),
+        ("1 year", 252),
+    ):
+        prior = candles[-sessions - 1] if len(candles) > sessions else {}
+        value = finite(prior.get("close"))
+        change = f"{(latest / value - 1) * 100:+.2f}%" if value and value > 0 else "—"
+        rows.append(
+            f'<tr><th scope="row">{label}</th><td>{change}</td>'
+            f"<td>{esc(prior.get('date') or '—')}</td></tr>"
         )
-        + esc(symbol[:2])
-        + '</span><div><div class="tf-r-name">'
-        + esc(symbol)
-        + '</div><div class="tf-r-company">'
-        + esc(report["company_name"])
-        + '</div></div></div><div class="tf-r-price">'
-        + money(price.get("value"))
-        + '</div><div class="tf-r-note">'
-        + esc(price.get("basis"))
-        + " · "
-        + esc(price.get("bar_date"))
-        + '</div><span class="tf-r-pill">'
-        + esc(report["horizon"].replace("_", " ").title())
-        + '</span><span class="tf-r-pill">Technical: '
-        + esc(technical.get("signal"))
-        + '</span></div><div class="tf-r-verdict '
-        + tone
-        + '"><small>Combined rating</small><strong>'
-        + esc(verdict.replace("_", " "))
-        + '</strong></div></div><div class="tf-r-note">'
-        + esc(report["strategy"]["name"])
-        + "<br>Ratings and entry triggers are evaluated separately.</div>"
-        + rating_details(report)
-        + "</section>"
+    return (
+        "<table><thead><tr><th>Horizon</th><th>Price return</th><th>From</th></tr></thead>"
+        f"<tbody>{''.join(rows)}</tbody></table>"
+        '<p class="tf-r-note">Close-to-close price changes over 5, 21, 63, 126 and 252 trading sessions.</p>'
     )
 
 
@@ -507,6 +566,9 @@ def rating_details(report):
         "for a combined rating."
     )
     coverage = rating.get("data_coverage") or "NO_TRADE_DATA"
+    rating_label = rating.get("rating") or "UNRATED"
+    if rating_label in {"INSUFFICIENT_DATA", "NO_DATA"}:
+        rating_label = "UNRATED"
     combined_score = finite(rating.get("score"))
     combined = (
         f"Combined score: {combined_score:g}/100. "
@@ -519,7 +581,7 @@ def rating_details(report):
         + "<br><b>Institutional coverage:</b> "
         + esc(coverage)
         + "<br>"
-        + esc(combined + reason)
+        + esc(rating_label.replace("_", " ") + " · " + combined + reason)
         + "</div>"
     )
 
@@ -562,7 +624,17 @@ def price_chart(report, count=126, *, view="Price"):
         if view == "Price"
         else []
     )
-    available = [v for _, v, _ in levels if v is not None]
+    pivots = (report.get("trade_plan") or {}).get("pivot_levels") or {}
+    bands = (
+        [
+            (key, v)
+            for key in ("S1", "P", "R1")
+            if (v := finite(pivots.get(key))) is not None
+        ]
+        if view == "Price"
+        else []
+    )
+    available = [v for _, v, _ in levels if v is not None] + [v for _, v in bands]
     low = (
         min([0, *values]) if net_view or view == "Returns" else min(values + available)
     )
@@ -574,6 +646,13 @@ def price_chart(report, count=126, *, view="Price"):
     def y(value):
         return 255 - (value - low) / (high - low) * 225
 
+    band_svg = "".join(
+        f'<rect x="30" y="{y(value) - 4:.2f}" width="620" height="8" '
+        f'fill="{color}" opacity=".22"><title>{label} · {money(value)}</title></rect>'
+        f'<text x="655" y="{y(value) + 4:.2f}" fill="{color}" font-size="10">{label}</text>'
+        for (label, value) in bands
+        for color in [{"S1": "#35d2a5", "P": "#d8ac52", "R1": "#f37682"}[label]]
+    )
     points = " ".join(
         f"{30 + i * 620 / (len(values) - 1):.2f},{y(v):.2f}"
         for i, v in enumerate(values)
@@ -624,6 +703,7 @@ def price_chart(report, count=126, *, view="Price"):
         + '"><title>'
         + esc(units)
         + "</title>"
+        + band_svg
         + plot
         + lines
         + '<text x="30" y="286" fill="#9996a9" font-size="11">'
@@ -637,7 +717,7 @@ def price_chart(report, count=126, *, view="Price"):
         + esc(units)
         + " · "
         + esc(report["price"]["source"])
-        + ". Lines show available pivot references from the selected strategy.</div>"
+        + ". Shaded strips mark the selected strategy’s pivot references.</div>"
     )
 
 
@@ -647,7 +727,8 @@ def fundamentals(company):
         ("P/E ratio", values.get("pe"), ""),
         ("Sector P/E", values.get("sector_pe"), ""),
         ("Dividend yield", values.get("dividend_yield_pct"), "%"),
-        ("Market cap", values.get("market_cap_cr"), " Cr"),
+        ("Source market cap", values.get("market_cap_cr"), " Cr"),
+        ("Source quote (₹)", values.get("source_price_inr"), ""),
     ]
     cells = []
     for label, value, suffix in items:
@@ -667,7 +748,16 @@ def fundamentals(company):
             + esc(text)
             + "</strong></div>"
         )
-    return '<div class="tf-r-grid">' + "".join(cells) + "</div>" + source(company)
+    note = ""
+    if values.get("market_cap_cr") is not None:
+        note = (
+            '<p class="tf-r-note">Market cap and the source quote are company-source '
+            "snapshot figures. The report header uses the completed exchange candle. "
+            "A matched valuation date and share count are required to reconcile them.</p>"
+        )
+    return (
+        '<div class="tf-r-grid">' + "".join(cells) + "</div>" + note + source(company)
+    )
 
 
 def ownership_chart(period):
@@ -862,7 +952,7 @@ def trade_plan(report):
     checks = bullets(
         [
             ("PASS · " if row["passed"] else "WAIT · ")
-            + row["condition"].replace("_", " ")
+            + gate_text(report, row["condition"])
             for row in conditions
         ]
     )
@@ -955,8 +1045,8 @@ def document(report):
         + bullets(report["overview"])
         + heading("Risks & Trade Plan")
         + trade_plan(report)
-        + heading("Recent News Drivers")
-        + news(report)
+        + (card("Recent News Drivers", news(report)) if report.get("news") else "")
+        + card("Price returns", returns_table(report))
         + heading("Fundamental insights")
         + card("⚡ Fundamentals", fundamentals(company))
         + card(
@@ -964,14 +1054,20 @@ def document(report):
             ownership_chart(ownership[-1] if ownership else None) + source(company),
         )
         + card(
-            "Financials · Yearly revenue", financial_chart(company) + source(company)
+            "Financials · Annual revenue and net profit",
+            "<h4>Revenue</h4>"
+            + financial_chart(company)
+            + "<h4>Net profit</h4>"
+            + financial_chart(company, metric="net_profit_cr")
+            + source(company),
         )
         + card(
             "Net Volume · Candle-signed shares", price_chart(report, view="Net Volume")
         )
         + card(
             "Evaluation health & reasons",
-            bullets(
+            rating_details(report)
+            + bullets(
                 [
                     str(row.get("component"))
                     + " · "
@@ -1010,7 +1106,7 @@ def document(report):
         + REPORT_CSS
         + '</style><article class="tf-stock-report">'
         + content
-        + '<p class="tf-r-note">Research / paper workspace · '
-        + esc(report["registry_version"])
-        + "</p></article></html>"
+        + '<p class="tf-r-note">Prepared for personal research and paper trading. '
+        + "Market and company figures may be delayed. Verify source data before making investment decisions.</p>"
+        + "</article></html>"
     )
