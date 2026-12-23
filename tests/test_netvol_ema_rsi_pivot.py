@@ -86,7 +86,7 @@ def test_backtest_uses_next_observed_open_and_raises_stop_after_half(mode, inter
         close=112,
         low=108,
         FIB_MONTH_S1=110,
-        FIB_MONTH_S2=105,
+        FIB_MONTH_S2=106,
         FIB_MONTH_S3=100,
         FIB_MONTH_P=115,
         FIB_MONTH_R1=125,

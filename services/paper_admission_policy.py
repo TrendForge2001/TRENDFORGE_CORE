@@ -5,6 +5,7 @@ import json
 import math
 from datetime import time
 
+from scanner.reward_risk_policy import native_floor, native_rejection
 from services import execution_costs
 from services.market_day_service import MarketDayService
 from services.trading_calendar import (
@@ -13,7 +14,7 @@ from services.trading_calendar import (
     normalize_calendar,
 )
 
-VERSION = "approved-paper-admission-v4-gemini"
+VERSION = "approved-paper-admission-v5-strategy-rr"
 FIELDS = (
     "capital",
     "cash_reserve",
@@ -217,7 +218,15 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
         and (plan["partial_target"] - entry) / risk + 1e-6 < policy["minimum_rr"]
     ):
         reasons.append("first_pivot_reward_risk_below_minimum")
-    if risk <= 0:
+    strategy_id = plan.get("strategy_id")
+    if native_floor(strategy_id) is not None and risk > 0 and sign == 1:
+        reason = native_rejection(
+            strategy_id, entry=entry, stop=stop, target=target,
+            partial_target=plan.get("partial_target"),
+        )
+        if reason:
+            reasons.append(reason)
+    elif risk <= 0:
         reasons.append("stoploss_invalid")
     elif (
         not (equal_basket or fixed_basket)
