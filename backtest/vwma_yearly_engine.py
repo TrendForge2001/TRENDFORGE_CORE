@@ -12,6 +12,7 @@ import pandas as pd
 
 from backtest.indicator_rows import indicator_rows
 from scanner.portfolio_policy import MAX_POSITIONS, number
+from scanner.reward_risk_policy import native_rejection
 from scanner.vwma_yearly import (
     INDICATORS,
     STRATEGY_ID,
@@ -316,6 +317,13 @@ class VwmaYearlyBacktestEngine:
                             strategy_id, candidate, fill, tick, mode
                         ),
                     )
+                    continue
+                reason = native_rejection(
+                    strategy_id, entry=fill, stop=plan["stoploss"],
+                    target=plan["target2"], partial_target=plan["partial_target"],
+                )
+                if reason:
+                    reject(symbol, stamp, reason)
                     continue
                 if (
                     allocation_per_trade is not None

@@ -6,7 +6,7 @@ from scanner import expansion_setups as setups
 
 
 class ExpansionBacktestEngine(VwmaYearlyBacktestEngine):
-    VERSION = research.VERSION
+    VERSION = research.VERSION + "-strategy-rr"
     position_limit = 5
     move_stop_after_partial = True
     partial_target_reason = "R125_PARTIAL_PROFIT"

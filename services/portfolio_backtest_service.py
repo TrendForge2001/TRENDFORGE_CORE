@@ -469,6 +469,13 @@ class PortfolioBacktestService:
                 "fundamentals_used": False,
             },
         }
+        if expansion_research or net_volume:
+            from scanner.reward_risk_policy import native_floor
+
+            result["parameters"].update(
+                minimum_rr=native_floor(strategy_id),
+                reward_risk_reference="first_target" if net_volume else "final_target",
+            )
         if expansion_research:
             result["engine"] = {
                 "name": "ExpansionBacktestEngine",
