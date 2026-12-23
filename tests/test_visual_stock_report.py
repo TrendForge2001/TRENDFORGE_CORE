@@ -188,7 +188,13 @@ def test_news_requires_recent_dates_and_safe_links_and_export_escapes_markup():
     exported = document(service.build("EXAMPLE", now=NOW))
     assert "<script>" not in exported
     assert "&lt;script&gt;" in exported
-    assert "UNRATED" in exported
+    hero_html, details = exported.split("Evaluation health &amp; reasons", 1)
+    assert "UNRATED" not in hero_html
+    assert "UNRATED" in details
+    assert "Nearest support" in hero_html
+    assert "Nearest resistance" in hero_html
+    assert "1 year" in hero_html
+    assert "Net profit" in hero_html
 
     assert "1,02,097" in exported
 

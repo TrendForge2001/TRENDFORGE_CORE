@@ -95,7 +95,7 @@ def test_real_report_keeps_technical_component_when_institutional_trades_missing
     report = reports.build("EXAMPLE", horizon=horizon, now=NOW)
     assert report["market_error"] is None
     assert report["price"]["bar_date"] == "2026-11-20"
-    assert len(report["candles"]) == 252
+    assert len(report["candles"]) == 253
     assert (
         len(market.calls) == 2
     )  # Stock history plus independently fetched NIFTY 50 regime.

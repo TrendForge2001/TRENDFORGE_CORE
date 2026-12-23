@@ -123,6 +123,7 @@ def parse_company_page(html, *, symbol, url, today=None):
         "stock p/e": "pe",
         "dividend yield": "dividend_yield_pct",
         "market cap": "market_cap_cr",
+        "current price": "source_price_inr",
         "roe": "roe_pct",
         "roce": "roce_pct",
     }

@@ -16,7 +16,7 @@ def capture(frame, *, horizon, now):
             return None
 
     candles = []
-    for stamp, row in frame.tail(252).iterrows():
+    for stamp, row in frame.tail(253).iterrows():
         values = {
             key: finite(row.get(key))
             for key in (
