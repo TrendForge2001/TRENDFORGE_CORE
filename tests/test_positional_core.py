@@ -153,6 +153,7 @@ def test_source_review_reconciles_partial_legs_without_inventing_shared_return()
         "status": "completed",
         "kind": "backtest",
         "strategy_id": core.PRIMARY,
+        "request": {},
         "report": {
             "metrics": {"net_profit": 70, "total_trades": 2},
             "parameters": {"initial_capital": 100000},
@@ -174,7 +175,8 @@ def test_source_review_reconciles_partial_legs_without_inventing_shared_return()
         review(manager, "batch-source")
 
 
-def test_comparison_requests_preserve_source_account_scope():
+@pytest.mark.parametrize("period", [None, "5y"])
+def test_comparison_requests_preserve_source_account_scope(period):
     calls = []
 
     def submit(kind, payload, *, matched_source_id):
@@ -189,7 +191,11 @@ def test_comparison_requests_preserve_source_account_scope():
         "batch_id": "batch-original",
         "strategy_id": core.PRIMARY,
         "stock_list": "NIFTY TOTAL MARKET",
-        "request": {"symbols": ["A", "B"], "period": "5y"},
+        "request": {
+            "symbols": ["A", "B"],
+            "period": period,
+            "settings": {"period": "5y"},
+        },
     }
     result = submit_comparisons(
         SimpleNamespace(submit=submit),
@@ -244,7 +250,8 @@ def test_yearly_engine_executes_risk_sized_next_session_partial_and_lock():
     assert len(trade["exit_legs"]) == 2
 
 
-def test_matched_accounts_preserve_partition_membership(tmp_path, monkeypatch):
+@pytest.mark.parametrize("period", [None, "5y"])
+def test_matched_accounts_preserve_partition_membership(tmp_path, monkeypatch, period):
     from core.database import initialize_database
     from database.repositories.backtest_results import BacktestResultsRepository
     from services.research_batches import ResearchBatchManager
@@ -283,7 +290,11 @@ def test_matched_accounts_preserve_partition_membership(tmp_path, monkeypatch):
         "kind": "backtest",
         "status": "completed",
         "stock_list": "NIFTY TOTAL MARKET",
-        "request": {"period": "5y", "partitions": parts},
+        "request": {
+            "period": period,
+            "settings": {"period": "5y"},
+            "partitions": parts,
+        },
     }
     original_get = manager.repository.get
     monkeypatch.setattr(

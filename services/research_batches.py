@@ -178,7 +178,12 @@ class ResearchBatchManager:
                 or not source
                 or source["status"] != "completed"
                 or source["kind"] != "backtest"
-                or source["request"].get("period") != request.get("period")
+                or (
+                    source["request"].get("period")
+                    or source["request"].get("settings", {}).get("period")
+                    or (source.get("report") or {}).get("period")
+                )
+                != request.get("period")
                 or source["stock_list"] != request["stock_list"]
             ):
                 raise ValueError("A completed matching source portfolio is required")

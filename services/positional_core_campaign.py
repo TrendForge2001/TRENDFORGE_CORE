@@ -82,6 +82,11 @@ def review(manager, batch_id):
     losses = [value for value in groups.values() if value < 0]
     summary = {
         "source_batch": batch_id,
+        "effective_period": (
+            parent["request"].get("period")
+            or parent["request"].get("settings", {}).get("period")
+            or report.get("period")
+        ),
         "strategy_id": parent["strategy_id"],
         "account_scope": "independent_accounts"
         if len(child_ids) > 1
@@ -121,7 +126,12 @@ def submit_comparisons(manager, source, parameters):
     request = source["request"]
     if (
         source["strategy_id"] != core.PRIMARY
-        or request.get("period") != "5y"
+        or (
+            request.get("period")
+            or request.get("settings", {}).get("period")
+            or source.get("report", {}).get("period")
+        )
+        != "5y"
         or float(parameters.get("risk_fraction", 0)) != 0.02
     ):
         raise ValueError("The source must be the five-year 2% EMA100/200 run")
@@ -252,9 +262,23 @@ def start(app, *, kite_getter):
                 json.dumps({"status": "submitted", "batches": results}, sort_keys=True),
             )
         except Exception as error:
-            save({"status": "failed", "failure_type": type(error).__name__})
+            period_message = "The source must be the five-year 2% EMA100/200 run"
+            membership_message = (
+                "Matched accounts must retain the source stock order and membership"
+            )
+            known = {
+                period_message: "source_period_or_risk",
+                "A completed matching source portfolio is required": "source_scope",
+                membership_message: "source_membership",
+            }
+            code = known.get(str(error), "request_validation")
+            save(
+                {"status": "failed", "failure_type": type(error).__name__, "code": code}
+            )
             LOG.warning(
-                "positional_core_research status=failed code=%s", type(error).__name__
+                "positional_core_research status=failed type=%s code=%s",
+                type(error).__name__,
+                code,
             )
 
     return asyncio.create_task(run(), name="positional-core-research")
