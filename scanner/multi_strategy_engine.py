@@ -579,7 +579,9 @@ _EVALUATORS.update({key: (lambda p, c, x, key=key: approved_evaluate(p, c, x, ke
 def _net_volume(previous, current, context, strategy_id="tf_netvol_ema_rsi_pivot"):
     from scanner.netvol_ema_rsi_pivot import signal_rows
 
-    result = signal_rows(previous, current, weekly=context.interval == "1wk", tick=context.tick_size, strategy_id=strategy_id)
+    from scanner.positional_core import weekly_yearly
+
+    result = signal_rows(previous, current, weekly=context.interval == "1wk", tick=context.tick_size, strategy_id=strategy_id, yearly=weekly_yearly(strategy_id))
     checks = result["evidence"]
     return {**result, "strategy_id": strategy_id, "status": "evaluated",
             "score": _score(checks), "checks": checks,

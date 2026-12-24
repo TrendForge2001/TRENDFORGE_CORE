@@ -1,6 +1,9 @@
 """Frozen controls for new owner-selected forward-paper entries."""
 
+from scanner import positional_core
+
 VERSION = "positional-paper-risk-v2"
+SUPPORTED_VERSIONS = {VERSION, positional_core.VERSION}
 PROFILE_VERSION = "selected-positional-paper-v2-risk"
 RISK_FRACTION = 0.005
 SIZING_FLOOR = 0.035
@@ -9,19 +12,32 @@ MIN_ENTRY_PRICE = 100.0
 
 
 def active(plan):
-    return isinstance(plan, dict) and plan.get("risk_policy_version") == VERSION
+    return (
+        isinstance(plan, dict) and plan.get("risk_policy_version") in SUPPORTED_VERSIONS
+    )
 
 
-def apply(plan):
+def fraction(plan):
+    return (
+        0.02
+        if plan.get("risk_policy_version") == positional_core.VERSION
+        and plan.get("strategy_id") == positional_core.PRIMARY
+        else RISK_FRACTION
+    )
+
+
+def apply(plan, *, version=VERSION):
     """Keep the structural stop and native exits; constrain quantity separately."""
-    out = dict(plan)
+    if version not in SUPPORTED_VERSIONS:
+        raise ValueError("Unknown frozen paper risk policy")
+    out = {**plan, "risk_policy_version": version}
     risk = out["direction"] * (out["entry"] - out["stoploss"])
     if risk <= 0:
         raise ValueError("A positive natural structural stop is required")
     out.update(
-        risk_policy_version=VERSION,
+        risk_policy_version=version,
         position_sizing="risk",
-        strategy_risk_fraction=RISK_FRACTION,
+        strategy_risk_fraction=fraction(out),
         capital_fraction_cap=CAPITAL_FRACTION,
         sizing_distance=max(risk, out["entry"] * SIZING_FLOOR),
     )
@@ -31,7 +47,20 @@ def apply(plan):
 
 def controls():
     return {
-        "version": VERSION,
+        "version": positional_core.VERSION if positional_core.enabled() else VERSION,
+        "primary_strategy_id": positional_core.PRIMARY
+        if positional_core.enabled()
+        else None,
+        "strategy_risk_fractions": (
+            {
+                positional_core.PRIMARY: 0.02,
+                positional_core.MEDIUM: 0.005,
+                positional_core.NETVOL: 0.005,
+                "tf_daily_vwma20_50_rsi_fibonacci_yearly": 0.005,
+            }
+            if positional_core.enabled()
+            else None
+        ),
         "risk_fraction": RISK_FRACTION,
         "sizing_floor": SIZING_FLOOR,
         "capital_fraction_cap": CAPITAL_FRACTION,

@@ -138,11 +138,12 @@ function Launcher({
       ? "long_term"
       : horizons[0];
   const needsBorrow = kind === "backtest" && strategy?.direction === "SHORT";
+  const weeklyYearly = strategy?.strategy_id === "tf_netvol_ema_rsi_pivot" && strategy.execution_profile?.pivot_period === "YEAR";
   const allowMove =
-    !!strategy?.policy_overrides &&
+    !!strategy?.policy_overrides && !weeklyYearly &&
     (chosen === "medium_term" || chosen === "long_term");
   const fixedCosts = !!strategy && strategy.strategy_id.includes("weekly");
-  const fixedResearchAccount = ["tf_netvol_ema_rsi_pivot", "tf_netvol_long_term", "tf_adx_trend_pullback"].includes(strategy?.strategy_id ?? "");
+  const fixedResearchAccount = !weeklyYearly && ["tf_netvol_ema_rsi_pivot", "tf_netvol_long_term", "tf_adx_trend_pullback"].includes(strategy?.strategy_id ?? "");
   const riskBasedResearch = ["tf_macd_momentum_turn", "tf_donchian_breakout", "tf_pivot_reversal"].includes(strategy?.strategy_id ?? "");
   const peers = options.filter(
     (entry) =>
@@ -205,6 +206,7 @@ function Launcher({
         });
       if (riskBasedResearch) Object.assign(payload, { risk_fraction: 0.01, max_positions: strategy.strategy_id === "tf_pivot_reversal" ? 2 : 5, move_stop_after_partial: true });
       if (allowMove) payload.move_stop_after_partial = move;
+      if (weeklyYearly) payload.move_stop_after_partial = true;
       if (needsBorrow) payload.short_borrow_available = true;
     }
     setFailure("");
@@ -354,6 +356,7 @@ function Launcher({
                 },
               )}
             </div>
+            {weeklyYearly && <p className="subtle">Weekly NET VOLUME uses yearly pivots and one shared account. Choose 0.5%–2% risk, with a 33.3% position cap and no fixed ₹50,000 allocation. Native partial-profit stop lock remains enabled. Historical runs do not replay the live index gate.</p>}
             {fixedResearchAccount && (
               <p className="subtle">One shared ₹1,00,000 account across the selected stocks. Up to two positions of ₹50,000 each, including entry fees, rounded down to whole shares. This aligns sizing and strategy rules; live paper admission checks are separate.</p>
             )}

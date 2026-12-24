@@ -15,6 +15,7 @@ from api.admin_auth import require_admin_api_key
 from core.deployment_role import on_render
 from core.storage_config import storage_health
 from models.research_request import ResearchRequest
+from scanner.positional_core import weekly_yearly
 from services.cloud_workload_gate import CloudWorkloadBusy
 from services.research_batches import ResearchBatchManager, ResearchQueueFull
 
@@ -58,7 +59,7 @@ def research_reports_router(
             from scanner.approved_strategies import active
 
             if not all(
-                active(key) or key in RISK_SIZED
+                active(key) or key in RISK_SIZED or weekly_yearly(key)
                 for key in (request.strategy_ids or [request.strategy_id])
             ):
                 raise HTTPException(

@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, StrictBool
 
 from api.admin_auth import require_admin_api_key
 from config.stock_lists import EQUITY_STOCK_LISTS, stock_list_label
-from scanner import positional_paper
+from scanner import positional_core, positional_paper
 from scanner.approved_strategies import active, exit_only
 from scanner.portfolio_policy import number
 from scanner.strategy_horizons import HORIZONS, horizon_strategies
@@ -139,7 +139,8 @@ def workbench_router(technical_getter, *, quote_getter=None, paper_auto_getter=N
                     "horizons": horizons,
                     "backtest_horizons": backtest_horizons,
                     "scanner": key in SCANNER_CHOICE_IDS,
-                    "policy_overrides": active(key),
+                    "policy_overrides": active(key)
+                    or positional_core.weekly_yearly(key),
                     "execution_profile": (
                         positional_paper.PROFILES.get(key)
                         if positional_paper.enabled()

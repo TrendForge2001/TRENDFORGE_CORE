@@ -20,8 +20,10 @@ def parameters(strategy_id=STRATEGY_ID):
     return (50, 100, "YEAR") if strategy_id == LONG_STRATEGY_ID else (20, 50, "MONTH")
 
 
-def indicator_keys(strategy_id=STRATEGY_ID):
+def indicator_keys(strategy_id=STRATEGY_ID, *, yearly=False):
     fast, slow, period = parameters(strategy_id)
+    if yearly:
+        period = "YEAR"
     return (
         f"EMA_{fast}",
         f"EMA_{slow}",
@@ -38,7 +40,11 @@ INDICATORS = indicator_keys()
 LONG_INDICATORS = indicator_keys(LONG_STRATEGY_ID)
 
 
-def prepare(frame, *, weekly, now, strategy_id=STRATEGY_ID):
+def prepare(frame, *, weekly, now, strategy_id=STRATEGY_ID, yearly=False):
+    if yearly and not weekly:
+        raise ValueError(
+            "The core yearly Net Volume profile requires completed weekly signals"
+        )
     daily = daily_history(frame, now=now)
     bars = daily
     if weekly:
@@ -59,7 +65,7 @@ def prepare(frame, *, weekly, now, strategy_id=STRATEGY_ID):
     enriched = add_indicators(bars)
     return (
         attach_levels(enriched, annual_levels(daily))
-        if parameters(strategy_id)[2] == "YEAR"
+        if yearly or parameters(strategy_id)[2] == "YEAR"
         else attach_monthly_levels(enriched, monthly_levels(daily))
     )
 
@@ -78,7 +84,7 @@ def add_indicators(bars):
     return out
 
 
-def signal(frame, *, weekly, tick, strategy_id=STRATEGY_ID):
+def signal(frame, *, weekly, tick, strategy_id=STRATEGY_ID, yearly=False):
     if len(frame) < 2:
         raise ValueError("Insufficient completed signal bars")
     return signal_rows(
@@ -87,6 +93,7 @@ def signal(frame, *, weekly, tick, strategy_id=STRATEGY_ID):
         weekly=weekly,
         tick=tick,
         strategy_id=strategy_id,
+        yearly=yearly,
     )
 
 
@@ -99,14 +106,17 @@ def signal_rows(
     strategy_id=STRATEGY_ID,
     legacy_yearly=False,
     legacy_stop=False,
+    yearly=False,
 ):
     from scanner.approved_strategies import tick_price
 
     fast_span, slow_span, period = parameters(strategy_id)
-    if legacy_yearly:
+    if yearly and not weekly:
+        raise ValueError("Yearly core signals require weekly candles")
+    if legacy_yearly or yearly:
         period = "YEAR"
     keys = tuple(
-        name.replace("FIB_MONTH_", "FIB_YEAR_") if legacy_yearly else name
+        name.replace("FIB_MONTH_", "FIB_YEAR_") if legacy_yearly or yearly else name
         for name in indicator_keys(strategy_id)
     )
     values = {

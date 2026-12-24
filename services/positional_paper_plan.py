@@ -4,12 +4,17 @@ import pandas as pd
 
 from scanner import approved_strategies as approved
 from scanner import netvol_ema_rsi_pivot as netvol
+from scanner import positional_core
 from scanner import positional_paper as scope
 from scanner import positional_risk as risk_policy
 from scanner import vwma_yearly as vwma
 
 VERSION = scope.VERSION
-SUPPORTED_VERSIONS = {scope.LEGACY_VERSION, risk_policy.PROFILE_VERSION}
+SUPPORTED_VERSIONS = {
+    scope.LEGACY_VERSION,
+    risk_policy.PROFILE_VERSION,
+    positional_core.PROFILE_VERSION,
+}
 CUSTOM_IDS = frozenset({scope.VWMA, scope.NETVOL})
 
 
@@ -24,7 +29,9 @@ def supported(plan):
 def at_fill(evidence, entry):
     key = evidence["strategy_id"]
     version = evidence.get("execution_profile")
-    revised = version == risk_policy.PROFILE_VERSION
+    yearly_core = version == positional_core.PROFILE_VERSION
+    revised = yearly_core or version == risk_policy.PROFILE_VERSION
+    risk_version = positional_core.VERSION if yearly_core else risk_policy.VERSION
     if version not in SUPPORTED_VERSIONS or key not in scope.IDS:
         raise ValueError("An approved positional execution profile is required")
     row = pd.Series(evidence["row"], name=pd.Timestamp(evidence["signal_at"]))
@@ -37,10 +44,10 @@ def at_fill(evidence, entry):
         plan = approved.plan_for(key, row, context, entry=entry)
         if not plan:
             raise ValueError("Actual price invalidates the EMA plan")
-        return risk_policy.apply(plan) if revised else plan
+        return risk_policy.apply(plan, version=risk_version) if revised else plan
     if key == scope.NETVOL:
         result = netvol.signal_rows(
-            previous, row, weekly=True, tick=0.05, strategy_id=key
+            previous, row, weekly=True, tick=0.05, strategy_id=key, yearly=yearly_core
         )
         plan = netvol.fill_plan(result["entry_plan"], entry, row["EMA_20"], weekly=True)
         if result["signal"] != "BUY" or not plan:
@@ -84,12 +91,17 @@ def at_fill(evidence, entry):
         partial_exits=plan.get("partial_target") is not None,
         last_candle_at=None,
     )
-    return risk_policy.apply(plan) if revised else plan
+    return risk_policy.apply(plan, version=risk_version) if revised else plan
 
 
 def prepare(frame, plan, now):
     if plan["strategy_id"] == scope.NETVOL:
-        return netvol.prepare(frame, weekly=True, now=now)
+        return netvol.prepare(
+            frame,
+            weekly=True,
+            now=now,
+            yearly=plan.get("policy_version") == positional_core.PROFILE_VERSION,
+        )
     return vwma.prepare_daily(frame, now=now)
 
 

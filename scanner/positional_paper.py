@@ -2,9 +2,13 @@
 
 import os
 
+from scanner import positional_core
+
 LEGACY_VERSION = "selected-positional-paper-v1"
 VERSION = (
-    "selected-positional-paper-v2-risk"
+    positional_core.PROFILE_VERSION
+    if positional_core.enabled()
+    else "selected-positional-paper-v2-risk"
     if (
         os.getenv("TRENDFORGE_POSITIONAL_RISK_ENABLED", "").lower() == "true"
         and os.getenv("TRENDFORGE_POSITIONAL_PAPER_ENABLED", "").lower() == "true"
@@ -37,6 +41,7 @@ PROFILES = {
         "universe": "NIFTY 500",
         "mode": "positional",
         "horizon": "weekly_positional",
+        "pivot_period": "YEAR" if positional_core.enabled() else "MONTH",
         "interval": "1wk",
     },
 }

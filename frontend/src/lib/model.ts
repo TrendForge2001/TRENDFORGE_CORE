@@ -89,7 +89,7 @@ export type Batch = BatchSummary & {
   scan_recheck?: { batch_id: string; rows: Evidence[] } | null;
 };
 export type Strategy = {
-  execution_profile?: { universe: string; mode: string; horizon: string; interval: string } | null;
+  execution_profile?: { universe: string; mode: string; horizon: string; interval: string; pivot_period?: string } | null;
   strategy_id: string;
   name: string;
   description: string;

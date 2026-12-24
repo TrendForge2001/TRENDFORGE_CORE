@@ -524,12 +524,18 @@ class TechnicalTradingService:
             )
         from scanner import expansion_setups as expansion
         from scanner import netvol_ema_rsi_pivot as netvol
+        from scanner import positional_core
         from scanner.annual_exit_policy import AFFECTED
         from scanner.approved_strategies import active
         from scanner.vwma_yearly import STRATEGY_ID as VWMA_YEARLY_ID
         from scanner.weekly_floor import STRATEGY_ID as WEEKLY_FLOOR_ID
 
         is_netvol = strategy_id in netvol.STRATEGY_IDS
+        core_netvol = positional_core.weekly_yearly(strategy_id)
+        if core_netvol and mode != "positional":
+            raise TechnicalTradingValidationError(
+                "Daily Net Volume is retired; select weekly yearly signals"
+            )
         is_expansion = strategy_id in expansion.SETUPS
         approved = active(strategy_id)
         shared_annual = strategy_id in AFFECTED
@@ -624,6 +630,7 @@ class TechnicalTradingService:
                         weekly=weekly_netvol,
                         now=observed_now,
                         strategy_id=strategy_id,
+                        yearly=core_netvol,
                     )
                 elif is_expansion:
                     frame = expansion.prepare(completed, strategy_id)
@@ -655,6 +662,7 @@ class TechnicalTradingService:
                         weekly=weekly_netvol,
                         tick=tick_size,
                         strategy_id=strategy_id,
+                        yearly=core_netvol,
                     )
                     if is_netvol
                     else expansion.evaluate(

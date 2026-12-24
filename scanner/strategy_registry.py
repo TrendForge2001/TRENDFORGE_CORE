@@ -865,7 +865,9 @@ from scanner import positional_paper as positional_scope
 
 _FROZEN_BY_ID = {}
 if positional_scope.enabled():
-    REGISTRY_VERSION = ("strategy-v23-positional-risk" if positional_scope.risk_enabled()
+    from scanner import positional_core
+
+    REGISTRY_VERSION = ("strategy-v24-positional-core" if positional_core.enabled() else "strategy-v23-positional-risk" if positional_scope.risk_enabled()
                         else "strategy-v22-selected-positional-paper")
     _FROZEN_BY_ID = {
         item.strategy_id: replace(item, paper_eligible=False,
@@ -875,10 +877,18 @@ if positional_scope.enabled():
     selected = {item.strategy_id: item for item in (*_PRE_SCOPE_STRATEGIES, *STRATEGIES)}
     STRATEGIES = tuple(
         replace(selected[key], paper_eligible=True,
+                modes=("positional",) if positional_core.weekly_yearly(key) else selected[key].modes,
+                intervals=("1wk",) if positional_core.weekly_yearly(key) else selected[key].intervals,
+                indicators=tuple(name.replace("FIB_MONTH_", "FIB_YEAR_") for name in selected[key].indicators) if positional_core.weekly_yearly(key) else selected[key].indicators,
+                entry_rules=tuple(rule.replace("monthly", "yearly").replace("daily", "completed weekly") for rule in selected[key].entry_rules) if positional_core.weekly_yearly(key) else selected[key].entry_rules,
+                target_rules=tuple(rule.replace("monthly", "yearly") for rule in selected[key].target_rules) if positional_core.weekly_yearly(key) else selected[key].target_rules,
+                description="Weekly EMA20/50, RSI and signed-volume setup with prior-year Fibonacci pivots and risk sizing." if positional_core.weekly_yearly(key) else selected[key].description,
+                default_interval="1wk" if positional_core.weekly_yearly(key) else selected[key].default_interval,
+                name="Weekly NET VOLUME · Yearly Fibonacci" if positional_core.weekly_yearly(key) else selected[key].name,
                 implementation_status=(selected[key].implementation_status
                                        if key in positional_scope.EMA_IDS else "dedicated_paper"),
                 risk_rules=(
-                    ("New paper entries: at most 0.5% equity planned risk including modeled costs; 3.5% sizing floor; 33.3% position-value cap. No fixed allocation.",
+                    (("Primary paper EMA100/200: 2% equity planned risk including modeled costs; 3.5% sizing floor; 33.3% position cap. Broker orders remain disabled." if positional_core.enabled() and key == positional_core.PRIMARY else "New paper entries: at most 0.5% equity planned risk including modeled costs; 3.5% sizing floor; 33.3% position-value cap. No fixed allocation."),
                      "All new selected longs require completed NIFTY 50 close >= daily EMA50 and RSI14 >=48; missing evidence blocks entry.")
                     if positional_scope.risk_enabled() else selected[key].risk_rules
                 ),

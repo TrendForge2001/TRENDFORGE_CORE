@@ -7,6 +7,7 @@ from datetime import datetime
 
 from providers.kite_scan_pacing import paced_kite_scan
 from scanner.netvol_ema_rsi_pivot import MIN_PAPER_ENTRY, add_indicators
+from scanner.positional_core import priority
 from scanner.portfolio_policy import number
 from services import basket_paper_plan
 from services.ema_pivot_basket import saved_basket
@@ -141,7 +142,11 @@ def deliver(repository, auto_entry, quotes, *, now, stopped_at, guard, scanner):
     already_opened = set(previous.get("opened_symbols", []))
     candidates = sorted(
         [row for row in run["rows"] if row["symbol"] not in already_opened],
-        key=lambda row: (-row["first_target_r"], row["symbol"]),
+        key=lambda row: (
+            priority(row.get("strategy_id")),
+            -row["first_target_r"],
+            row["symbol"],
+        ),
     )
     if not candidates:
         return

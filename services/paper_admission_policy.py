@@ -274,7 +274,16 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
             policy["staged_risk_percent"] / 100,
         )
     if revised_risk:
-        fraction = min(fraction, positional_risk.RISK_FRACTION)
+        from scanner import positional_core
+
+        fraction = min(
+            positional_risk.fraction(plan), policy["risk_per_trade_percent"] / 100
+        )
+        if (
+            plan.get("risk_policy_version") != positional_core.VERSION
+            or plan.get("strategy_id") != positional_core.PRIMARY
+        ):
+            fraction = min(fraction, policy["staged_risk_percent"] / 100)
     risk_budget = max(0, state["equity"]) * fraction
     initial_budget = policy["capital"] * (
         fraction if gemini else policy["risk_per_trade_percent"] / 100

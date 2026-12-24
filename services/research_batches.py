@@ -101,7 +101,7 @@ class ResearchBatchManager:
                 self.repository.fail(batch_id, "legacy_evidence_incomplete")
 
     @research_admission
-    def submit(self, kind, request):
+    def submit(self, kind, request, *, matched_source_id=None):
         settings = horizon_strategy(
             request["horizon"], request["strategy_id"], request.get("period")
         )
@@ -169,7 +169,34 @@ class ResearchBatchManager:
             and active(ids[0])
             and on_render()
         )
-        if shared_native_research:
+        if matched_source_id is not None:
+            source = self.repository.get(matched_source_id)
+            if (
+                kind != "backtest"
+                or len(ids) != 1
+                or not active(ids[0])
+                or not source
+                or source["status"] != "completed"
+                or source["kind"] != "backtest"
+                or source["request"].get("period") != request.get("period")
+                or source["stock_list"] != request["stock_list"]
+            ):
+                raise ValueError("A completed matching source portfolio is required")
+            source_parts = source["request"].get("partitions") or [
+                {"symbols": source["request"]["symbols"]}
+            ]
+            if [
+                symbol for part in source_parts for symbol in part["symbols"]
+            ] != symbols:
+                raise ValueError(
+                    "Matched accounts must retain the source stock order and membership"
+                )
+            parts = [
+                {"symbols": part["symbols"], "settings": settings}
+                for part in source_parts
+            ]
+            request = {**request, "matched_source_batch_id": matched_source_id}
+        elif shared_native_research:
             settings = {**settings, "streamed_shared_account": True}
             parts = [
                 {

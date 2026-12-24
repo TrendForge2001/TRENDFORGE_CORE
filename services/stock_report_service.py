@@ -15,6 +15,7 @@ import pandas as pd
 
 from indicators.fibonacci_extensions import extend_levels
 from providers.company_report_provider import CompanyReportProvider
+from scanner import positional_core
 from scanner.strategy_horizons import horizon_strategy
 from scanner.strategy_registry import REGISTRY_VERSION, get_strategy
 from services.conditional_stock_plan import conditional_plan
@@ -23,9 +24,14 @@ from services.stock_report_rules import readable_rules
 
 LOG = logging.getLogger(__name__)
 TZ = ZoneInfo("Asia/Kolkata")
+
 DEFAULTS = {
-    "short_term": "tf_netvol_ema_rsi_pivot",
-    "long_term": "tf_netvol_long_term",
+    "short_term": "tf_daily_vwma20_50_rsi_fibonacci_yearly"
+    if positional_core.enabled()
+    else "tf_netvol_ema_rsi_pivot",
+    "long_term": positional_core.PRIMARY
+    if positional_core.enabled()
+    else "tf_netvol_long_term",
 }
 
 
@@ -307,6 +313,9 @@ class StockReportService:
                         (
                             "FIB_MONTH_"
                             if settings["strategy_id"] == "tf_netvol_ema_rsi_pivot"
+                            and not positional_core.weekly_yearly(
+                                settings["strategy_id"]
+                            )
                             else "FIB_YEAR_"
                         )
                         + name
@@ -327,6 +336,7 @@ class StockReportService:
             prefix = (
                 "FIB_MONTH_"
                 if settings["strategy_id"] == "tf_netvol_ema_rsi_pivot"
+                and not positional_core.weekly_yearly(settings["strategy_id"])
                 else "FIB_YEAR_"
             )
             technical.setdefault("indicators", {}).update(

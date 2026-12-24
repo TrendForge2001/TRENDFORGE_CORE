@@ -60,7 +60,11 @@ def horizon_strategies(horizon: str) -> dict[str, dict]:
             )
             continue
         if strategy_id in {NETVOL_ID, NETVOL_LONG_ID}:
-            if (horizon == "long_term") != (strategy_id == NETVOL_LONG_ID):
+            from scanner.positional_core import weekly_yearly
+
+            if (horizon == "long_term") != (
+                strategy_id == NETVOL_LONG_ID or weekly_yearly(strategy_id)
+            ):
                 continue
             if horizon == "medium_term":
                 continue

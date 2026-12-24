@@ -15,7 +15,7 @@ type Snapshot = {
 type Automation = {
   enabled: boolean; worker_running: boolean; blockers: string[]; resume_required?: boolean;
   phase: string; universe: string; admission_mode: "validated" | "research" | "net_volume";
-  risk_controls?: { risk_fraction: number; sizing_floor: number; capital_fraction_cap: number; minimum_entry_price: number; regime_rule: string } | null;
+  risk_controls?: { primary_strategy_id?: string | null; strategy_risk_fractions?: Record<string, number> | null; risk_fraction: number; sizing_floor: number; capital_fraction_cap: number; minimum_entry_price: number; regime_rule: string } | null;
   assume_short_borrow: boolean;
   target_symbols: string[] | null; target_strategy_ids: string[] | null;
   research_start?: { status: string; processed: number | null; total: number | null; blocker: string | null } | null;
@@ -190,7 +190,7 @@ export default function PaperTools() {
         <label htmlFor="paper-strategy">Paper strategy</label>
         <select id="paper-strategy" value={paperStrategy} disabled={busy || automation?.enabled} onChange={event => setPaperStrategy(event.target.value)}>{eligible.length > 2 && <option value="all">All strategies</option>}{eligible.map(strategy => <option key={strategy.strategy_id} value={strategy.strategy_id}>{strategy.name}</option>)}</select><p className="muted">Stop entries before switching the active strategy. All enabled strategies share one account and its position and capital limits.</p>
         {automation?.risk_controls ? <>
-          <p>Planned initial risk per new position is at most {(automation.risk_controls.risk_fraction * 100).toFixed(1)}% of current equity, including modeled costs. Sizing uses a {(automation.risk_controls.sizing_floor * 100).toFixed(1)}% minimum distance and a {(automation.risk_controls.capital_fraction_cap * 100).toFixed(1)}% position-value cap. Whole shares are rounded down. There is no fixed ₹50,000 allocation.</p>
+          <p>{automation.risk_controls.primary_strategy_id ? "Primary EMA100/200 planned risk: up to 2% of equity. Other selected strategies: up to 0.5%." : `Planned initial risk per new position: up to ${(automation.risk_controls.risk_fraction * 100).toFixed(1)}% of equity.`} These limits include modeled costs; gaps can exceed planned risk. Sizing uses a {(automation.risk_controls.sizing_floor * 100).toFixed(1)}% minimum distance and a {(automation.risk_controls.capital_fraction_cap * 100).toFixed(1)}% position-value cap. Whole shares are rounded down. There is no fixed ₹50,000 allocation.</p>
           <p>All new long entries require NIFTY 50’s completed daily close at or above EMA50 and RSI14 at or above 48. Missing index evidence blocks entry. The ₹100 entry floor applies to all selected profiles. Structural stops, native targets and existing-position exits retain their recorded rules.</p>
         </> : automation ? <p>NET VOLUME uses a ₹50,000 budget including entry fees and whole shares. Other selected positional profiles use risk-based sizing. EMA50/100 and EMA100/200 use NIFTY 50 daily signals; VWMA uses NIFTY 500 daily signals; selected weekly NET VOLUME enters only on the next trading session. All positions share the same account. Fresh quotes, targets, stops and account limits are checked before each fill.</p> : <p>Loading the active paper risk policy…</p>}
         <p className="muted">EMA profiles use NIFTY 50 daily signals; VWMA uses NIFTY 500 daily signals. Weekly NET VOLUME uses NIFTY 500 and enters only on the next trading session. The account’s position limit still applies.</p>

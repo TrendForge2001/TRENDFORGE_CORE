@@ -7,7 +7,7 @@ const netVolumeHorizons: Record<string, StockReportHorizon> = {
 
 export function reportStrategies(catalog: Catalog, horizon: StockReportHorizon) {
   return catalog.strategies.filter((item) => item.scanner && item.horizons.includes(horizon) &&
-    (!netVolumeHorizons[item.strategy_id] || netVolumeHorizons[item.strategy_id] === horizon));
+    (item.execution_profile?.interval === "1wk" && item.execution_profile?.pivot_period === "YEAR" ? horizon === "long_term" : (!netVolumeHorizons[item.strategy_id] || netVolumeHorizons[item.strategy_id] === horizon)));
 }
 
 export function reportStrategy(catalog: Catalog, horizon: StockReportHorizon, requested = "") {

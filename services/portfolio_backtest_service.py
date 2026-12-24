@@ -53,6 +53,7 @@ class PortfolioBacktestService:
     ) -> dict:
         from backtest import expansion_risk_profile as research
         from scanner import expansion_setups as expansion
+        from scanner import positional_core
         from scanner.annual_exit_policy import AFFECTED
         from scanner.approved_strategies import (
             KEYS,
@@ -70,9 +71,16 @@ class PortfolioBacktestService:
         from services.research_history import expansion_fetch_days
 
         net_volume = strategy_id in NETVOL_IDS
+        core_netvol = positional_core.weekly_yearly(strategy_id)
+        if core_netvol and mode != "positional":
+            raise TechnicalTradingValidationError(
+                "Daily Net Volume is retired; choose weekly positional research"
+            )
         expansion_research = strategy_id in expansion.SETUPS
         risk_research = strategy_id in research.RISK_SIZED
-        fixed_budget_research = (net_volume or expansion_research) and not risk_research
+        fixed_budget_research = (
+            (net_volume or expansion_research) and not risk_research and not core_netvol
+        )
         approved = active(strategy_id)
         overrides = {
             key: value
@@ -84,7 +92,14 @@ class PortfolioBacktestService:
             }.items()
             if value is not None
         }
-        if overrides and not (approved or risk_research):
+        if core_netvol:
+            overrides.setdefault("risk_fraction", 0.005)
+            overrides.setdefault("max_positions", 2)
+            if not 0.005 <= overrides["risk_fraction"] <= 0.02:
+                raise TechnicalTradingValidationError(
+                    "Weekly Net Volume risk must be 0.5% to 2%"
+                )
+        if overrides and not (approved or risk_research or core_netvol):
             raise TechnicalTradingValidationError(
                 "Account overrides require an approved horizon strategy"
             )
@@ -217,13 +232,14 @@ class PortfolioBacktestService:
                             weekly=mode == "positional",
                             now=now,
                             strategy_id=strategy_id,
+                            core_profile=core_netvol,
                         )
                         cutoff = local_now(now) - pd.DateOffset(years=int(period[0]))
                         frame = frame.loc[frame.index >= cutoff]
                         if (
                             not frame[
                                 "signal_FIB_YEAR_P"
-                                if strategy_id != NETVOL_ID
+                                if strategy_id != NETVOL_ID or core_netvol
                                 else "signal_FIB_MONTH_P"
                             ]
                             .notna()
@@ -386,7 +402,7 @@ class PortfolioBacktestService:
             if net_volume:
                 from backtest.netvol_pivot_engine import NetVolumePivotBacktestEngine
 
-                engine = NetVolumePivotBacktestEngine()
+                engine = NetVolumePivotBacktestEngine(core_profile=core_netvol)
             elif expansion_research:
                 from backtest.expansion_engine import ExpansionBacktestEngine
 
@@ -423,7 +439,7 @@ class PortfolioBacktestService:
                     }
                     if approved
                     else overrides
-                    if risk_research
+                    if risk_research or core_netvol
                     else {}
                 ),
             )
@@ -520,6 +536,25 @@ class PortfolioBacktestService:
                 allocation="risk_based_integer_shares_including_fees_and_stop_slippage",
                 account_scope="one_shared_account",
                 paper_parity="research_only_no_paper_admission",
+            )
+        if core_netvol:
+            from scanner.strategy_registry import REGISTRY_VERSION
+
+            result["registry_version"] = REGISTRY_VERSION
+            result["parameters"].update(
+                initial_capital=metrics["initial_capital"],
+                deployment_limit=metrics["initial_capital"],
+                risk_fraction=overrides["risk_fraction"],
+                max_positions=overrides["max_positions"],
+                max_position_fraction=0.333,
+                allocation="risk_based_integer_shares_including_fees_and_stop_slippage",
+                allocation_per_trade=None,
+                pivot_period="YEAR",
+                sizing_floor=0.035,
+                account_scope="one_shared_account",
+                move_stop_after_partial=True,
+                paper_parity="signal_pivots_and_risk_sizing_only_live_index_gate_not_replayed",
+                source_policy_version=engine.VERSION,
             )
         if net_volume:
             result["engine"] = {

@@ -44,7 +44,11 @@ def from_signal(key, plan, entry):
         raise ValueError("Actual quote invalidates the approved reference or target")
     from scanner import positional_risk
 
-    return positional_risk.apply(result) if positional_risk.active(plan) else result
+    return (
+        positional_risk.apply(result, version=plan["risk_policy_version"])
+        if positional_risk.active(plan)
+        else result
+    )
 
 
 def validate(key, plan, *, entry, stop, target, mode, restoring=False):
@@ -53,12 +57,20 @@ def validate(key, plan, *, entry, stop, target, mode, restoring=False):
 
     if not restoring and positional_paper.enabled() and key not in positional_paper.IDS:
         raise ValueError("New paper entries require a selected positional strategy")
-    from scanner import positional_risk
+    from scanner import positional_core, positional_risk
 
+    expected_risk_version = (
+        positional_core.VERSION
+        if positional_core.enabled()
+        else positional_risk.VERSION
+    )
     if (
         not restoring
         and positional_paper.risk_enabled()
-        and not positional_risk.active(plan)
+        and (
+            not positional_risk.active(plan)
+            or plan.get("risk_policy_version") != expected_risk_version
+        )
     ):
         raise ValueError("New entries require the current risk-based paper policy")
     is_custom = positional.supported(plan)

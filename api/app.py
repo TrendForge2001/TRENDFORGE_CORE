@@ -1296,6 +1296,10 @@ def create_app(
         session_probe = start_session_probe(
             _app, lambda: current_application().providers._default_kite()
         )
+        from services.positional_core_campaign import start as start_core_campaign
+        core_campaign = start_core_campaign(
+            _app, kite_getter=lambda: current_application().providers._default_kite()
+        )
         from services.paper_operator_request import start_paper_operator_request
         from services.multi_strategy_validation_runtime import (
             status as operator_validation_status,
@@ -1325,6 +1329,7 @@ def create_app(
             basket_drained = await basket_worker.stop()
             await stop_public_source_scheduler(institutional_sources)
             await stop_session_probe(paper_operator)
+            await stop_session_probe(core_campaign)
             await stop_session_probe(validation_recovery)
             await stop_session_probe(session_probe)
             if research_retry is not None:

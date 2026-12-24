@@ -35,6 +35,13 @@ def require_entry_scope(strategy_id, *, mode, horizon=None, allow_research=False
         raise ValueError(
             "Frozen research strategy: new scans and backtests are disabled"
         )
+    from scanner import positional_core
+
+    if positional_core.weekly_yearly(strategy_id) and mode != "positional":
+        raise ValueError(
+            "Daily Net Volume entries are retired; "
+            "select weekly positional yearly pivots"
+        )
     if strategy_id not in {row["strategy_id"] for row in list_strategies()}:
         raise ValueError("This strategy is retired for new scans and entries")
     definition = get_strategy(strategy_id)

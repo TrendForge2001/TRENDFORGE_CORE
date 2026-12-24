@@ -6,6 +6,7 @@ from indicators.approved_strategies import add_native
 from indicators.yearly_fibonacci import annual_levels, attach_levels
 from scanner import approved_strategies as approved
 from scanner import netvol_ema_rsi_pivot as netvol
+from scanner import positional_core
 from scanner import positional_paper as profiles
 from scanner import vwma_yearly as vwma
 from scanner.portfolio_policy import number
@@ -32,7 +33,12 @@ def evaluate(bars, symbol, *, strategy_id, now, nifty50):
             continue
         try:
             if key == profiles.NETVOL:
-                frame = netvol.prepare(bars, weekly=True, now=now)
+                frame = netvol.prepare(
+                    bars,
+                    weekly=True,
+                    now=now,
+                    yearly=positional_core.weekly_yearly(key),
+                )
                 if len(frame) < 51:
                     raise ValueError("Weekly EMA warm-up unavailable")
                 signal_day = bars.loc[bars.index <= frame.index[-1]].index[-1].date()
@@ -45,7 +51,12 @@ def evaluate(bars, symbol, *, strategy_id, now, nifty50):
                         }
                     )
                     continue
-                result = netvol.signal(frame, weekly=True, tick=0.05)
+                result = netvol.signal(
+                    frame,
+                    weekly=True,
+                    tick=0.05,
+                    yearly=positional_core.weekly_yearly(key),
+                )
             elif key == profiles.VWMA:
                 from scanner.multi_strategy_engine import EvaluationContext
 
