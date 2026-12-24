@@ -327,23 +327,37 @@ def main():
                             page.get_by_role(
                                 "button", name="Generate stock report", exact=True
                             ).click()
-                            condition = page.request.get(
+                            payload = page.request.get(
                                 base + "/reports/stocks/EXAMPLE",
                                 headers={"X-TrendForge-Admin-Key": admin},
                                 params={
+                                    "refresh": True,
                                     "horizon": "long_term"
                                     if horizon == "Long Term"
-                                    else "short_term"
+                                    else "short_term",
                                 },
-                            ).json()["conditional_plan"]
+                            ).json()
+                            condition = payload["conditional_plan"]
                             assert (
                                 condition["stop_reference"]
                                 < condition["entry"]
                                 < condition["targets"][0]
                             )
                             assert condition["execution_enabled"] is False
-                            expect(page.locator(".tf-r-hero")).to_contain_text("/60")
                             expect(page.locator(".tf-r-hero")).to_contain_text(
+                                "Nearest support"
+                            )
+                            score = payload["technical_assessment"]["score"]
+                            assert isinstance(score, (int, float)) and 0 <= score <= 60
+                            coverage = page.get_by_test_id("stExpander").filter(
+                                has_text="Institutional rating & data coverage"
+                            )
+                            if (
+                                coverage.locator("details").get_attribute("open")
+                                is None
+                            ):
+                                coverage.locator("summary").click()
+                            expect(coverage).to_contain_text(
                                 "No matched actual institutional trade data "
                                 "for this stock"
                             )
