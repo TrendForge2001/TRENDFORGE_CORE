@@ -108,7 +108,8 @@ def validate_result(result: dict, *, historical=False) -> None:
             5
             if (
                 result.get("strategy_id") in RISK_SIZED
-                and policy.get("strategy_version") in {VERSION, VERSION + "-strategy-rr"}
+                and policy.get("strategy_version")
+                in {VERSION, VERSION + "-strategy-rr"}
             )
             or (
                 result.get("strategy_id") in WIDE_STOP_IDS

@@ -221,7 +221,10 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
     strategy_id = plan.get("strategy_id")
     if native_floor(strategy_id) is not None and risk > 0 and sign == 1:
         reason = native_rejection(
-            strategy_id, entry=entry, stop=stop, target=target,
+            strategy_id,
+            entry=entry,
+            stop=stop,
+            target=target,
             partial_target=plan.get("partial_target"),
         )
         if reason:

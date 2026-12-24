@@ -472,18 +472,21 @@ def hero(report):
         ("Nearest resistance", plan.get("resistance")),
     )
     metrics = "".join(
-        f'<div class="tf-r-metric"><span>{label}</span><strong>{money(value)}</strong></div>'
+        f'<div class="tf-r-metric"><span>{label}</span>'
+        f"<strong>{money(value)}</strong></div>"
         for label, value in levels
     )
     tone = {"BUY": "buy", "SELL": "exit", "EXIT": "exit"}.get(verdict, "")
     return (
         '<section class="tf-r-card tf-r-hero">'
-        f'<div class="tf-r-top"><div><div class="tf-r-name">{esc(report["symbol"])}</div>'
+        '<div class="tf-r-top"><div><div class="tf-r-name">'
+        f"{esc(report['symbol'])}</div>"
         f'<div class="tf-r-company">{esc(report["company_name"])}</div></div>'
         f'<div class="tf-r-verdict {tone}"><strong>{verdict}</strong></div></div>'
         f'<span class="tf-r-pill">{esc(horizon)}</span><p>{esc(reason)}</p>'
         f'<div class="tf-r-grid">{metrics}</div>'
-        f'<div class="tf-r-note">{esc(price.get("basis"))} · {esc(price.get("bar_date"))}'
+        f'<div class="tf-r-note">{esc(price.get("basis"))} · '
+        f"{esc(price.get('bar_date'))}"
         f" · {esc(report['strategy']['name'])}</div></section>"
     )
 
@@ -504,7 +507,8 @@ def gate_text(report, key):
         ),
         "buying_volume": (
             "NET_VOLUME",
-            "requires signed volume above 1.2× its prior 20-bar average and a positive 5-bar sum",
+            "requires signed volume above 1.2× its prior 20-bar average "
+            "and a positive 5-bar sum",
         ),
     }
     if key in keys:
@@ -545,9 +549,11 @@ def returns_table(report):
             f"<td>{esc(prior.get('date') or '—')}</td></tr>"
         )
     return (
-        "<table><thead><tr><th>Horizon</th><th>Price return</th><th>From</th></tr></thead>"
+        "<table><thead><tr><th>Horizon</th><th>Price return</th>"
+        "<th>From</th></tr></thead>"
         f"<tbody>{''.join(rows)}</tbody></table>"
-        '<p class="tf-r-note">Close-to-close price changes over 5, 21, 63, 126 and 252 trading sessions.</p>'
+        '<p class="tf-r-note">Close-to-close price changes over 5, 21, 63, 126 '
+        "and 252 trading sessions.</p>"
     )
 
 
@@ -649,7 +655,8 @@ def price_chart(report, count=126, *, view="Price"):
     band_svg = "".join(
         f'<rect x="30" y="{y(value) - 4:.2f}" width="620" height="8" '
         f'fill="{color}" opacity=".22"><title>{label} · {money(value)}</title></rect>'
-        f'<text x="655" y="{y(value) + 4:.2f}" fill="{color}" font-size="10">{label}</text>'
+        f'<text x="655" y="{y(value) + 4:.2f}" fill="{color}" '
+        f'font-size="10">{label}</text>'
         for (label, value) in bands
         for color in [{"S1": "#35d2a5", "P": "#d8ac52", "R1": "#f37682"}[label]]
     )
@@ -753,7 +760,8 @@ def fundamentals(company):
         note = (
             '<p class="tf-r-note">Market cap and the source quote are company-source '
             "snapshot figures. The report header uses the completed exchange candle. "
-            "A matched valuation date and share count are required to reconcile them.</p>"
+            "A matched valuation date and share count are required "
+            "to reconcile them.</p>"
         )
     return (
         '<div class="tf-r-grid">' + "".join(cells) + "</div>" + note + source(company)
@@ -1107,6 +1115,7 @@ def document(report):
         + '</style><article class="tf-stock-report">'
         + content
         + '<p class="tf-r-note">Prepared for personal research and paper trading. '
-        + "Market and company figures may be delayed. Verify source data before making investment decisions.</p>"
+        + "Market and company figures may be delayed. "
+        "Verify source data before making investment decisions.</p>"
         + "</article></html>"
     )

@@ -319,8 +319,11 @@ class VwmaYearlyBacktestEngine:
                     )
                     continue
                 reason = native_rejection(
-                    strategy_id, entry=fill, stop=plan["stoploss"],
-                    target=plan["target2"], partial_target=plan["partial_target"],
+                    strategy_id,
+                    entry=fill,
+                    stop=plan["stoploss"],
+                    target=plan["target2"],
+                    partial_target=plan["partial_target"],
                 )
                 if reason:
                     reject(symbol, stamp, reason)
