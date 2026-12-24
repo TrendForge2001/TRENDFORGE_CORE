@@ -44,7 +44,7 @@ def signal_frame():
         FIB_MONTH_S2=105,
         FIB_MONTH_S3=100,
         FIB_MONTH_P=115,
-        FIB_MONTH_R1=125,
+        FIB_MONTH_R1=130,
         FIB_MONTH_R2=140,
         FIB_MONTH_R3=155,
     )

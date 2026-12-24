@@ -29,7 +29,7 @@ def evidence(strategy_id):
                 "S2": 105,
                 "S3": 100,
                 "P": 115,
-                "R1": 125,
+                "R1": 130,
                 "R2": 140,
                 "R3": 155,
             }.items()
@@ -57,7 +57,7 @@ def test_same_momentum_and_risk_rules_with_variant_specific_emas_and_pivots(
     assert plan["strategy_id"] == strategy_id
     assert plan["fixed_allocation"] == 50000
     assert plan["stoploss"] == pytest.approx(104.95)
-    assert plan["partial_target"] == 125 and plan["target2"] == 140
+    assert plan["partial_target"] == 130 and plan["target2"] == 140
     data["row"]["RSI_WILDER_14"] = 75
     assert (
         rules.signal_rows(
