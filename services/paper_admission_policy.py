@@ -282,9 +282,11 @@ def admit(policy, *, plan, score, confidence, now, state, allocation=None):
         fraction = min(
             positional_risk.fraction(plan), policy["risk_per_trade_percent"] / 100
         )
-        if (
-            plan.get("risk_policy_version") != positional_core.VERSION
-            or plan.get("strategy_id") != positional_core.PRIMARY
+        if not (
+            plan.get("risk_policy_version") == positional_core.VERSION
+            and plan.get("strategy_id") == positional_core.PRIMARY
+            or plan.get("risk_policy_version") == positional_core.FINAL_VERSION
+            and plan.get("strategy_id") in positional_core.FLAGSHIPS
         ):
             fraction = min(fraction, policy["staged_risk_percent"] / 100)
     risk_budget = max(0, state["equity"]) * fraction

@@ -1300,6 +1300,10 @@ def create_app(
         core_campaign = start_core_campaign(
             _app, kite_getter=lambda: current_application().providers._default_kite()
         )
+        from services.positional_final_campaign import start as start_final_campaign
+        final_campaign = start_final_campaign(
+            _app, kite_getter=lambda: current_application().providers._default_kite()
+        )
         from services.paper_operator_request import start_paper_operator_request
         from services.multi_strategy_validation_runtime import (
             status as operator_validation_status,
@@ -1330,6 +1334,7 @@ def create_app(
             await stop_public_source_scheduler(institutional_sources)
             await stop_session_probe(paper_operator)
             await stop_session_probe(core_campaign)
+            await stop_session_probe(final_campaign)
             await stop_session_probe(validation_recovery)
             await stop_session_probe(session_probe)
             if research_retry is not None:

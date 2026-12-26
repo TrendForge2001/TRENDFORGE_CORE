@@ -10,6 +10,7 @@ from scanner.portfolio_policy import number
 
 STRATEGY_ID = "tf_daily_vwma20_50_rsi_fibonacci_yearly"
 VERSION = "daily-vwma-yearly-pivot-retest-v3-confirmed-exits"
+FINAL_VERSION = "daily-vwma-yearly-v4-prior-volume-native-exits"
 LEVELS = ("P", "R1", "R2", "R3", "S1", "S2", "S3")
 INDICATORS = (
     "VWMA_20",
@@ -39,6 +40,7 @@ def add_indicators(daily):
         (gain != 0) | (loss != 0), 50.0
     )
     out["VOL_SMA_20"] = out.volume.rolling(20).mean()
+    out["VOL_SMA_20_PREV"] = out.volume.shift(1).rolling(20).mean()
     out["HIGH_20_PREV"] = out.high.shift().rolling(20).max()
     out["LOW_5"] = out.low.rolling(5).min()
     return attach_levels(out, annual_levels(out))
@@ -235,3 +237,11 @@ def evaluate(previous, current, context=None, strategy_id=STRATEGY_ID):
             "bearish setups exit existing longs only"
         ),
     }
+
+
+def prior_volume(frame):
+    """Explicit new research lineage; old saved paper plans keep inclusive SMA."""
+    out = frame.copy()
+    out["VOL_SMA_20_INCLUSIVE"] = out["VOL_SMA_20"]
+    out["VOL_SMA_20"] = out["VOL_SMA_20_PREV"]
+    return out

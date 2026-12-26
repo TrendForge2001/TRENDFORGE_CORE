@@ -638,6 +638,12 @@ class TechnicalTradingService:
                     from scanner.vwma_yearly import prepare_daily
 
                     frame = prepare_daily(completed, now=observed_now)
+                    from scanner import positional_core
+
+                    if positional_core.research_key(strategy_id):
+                        from scanner.vwma_yearly import prior_volume
+
+                        frame = prior_volume(frame)
                     if pd.isna(frame["FIB_YEAR_P"].iloc[-1]):
                         raise TechnicalTradingValidationError(
                             "Complete prior-year Fibonacci history is required"

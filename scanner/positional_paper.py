@@ -6,7 +6,7 @@ from scanner import positional_core
 
 LEGACY_VERSION = "selected-positional-paper-v1"
 VERSION = (
-    positional_core.PROFILE_VERSION
+    positional_core.profile_version()
     if positional_core.enabled()
     else "selected-positional-paper-v2-risk"
     if (
@@ -45,7 +45,12 @@ PROFILES = {
         "interval": "1wk",
     },
 }
-IDS = frozenset(PROFILES)
+if positional_core.finalized():
+    for key in EMA_IDS:
+        PROFILES[key]["move_stop_after_partial"] = False
+    PROFILES[VWMA]["research_risk_percent"] = 2.0
+
+IDS = EMA_IDS if positional_core.finalized() else frozenset(PROFILES)
 FROZEN = frozenset(
     {
         "tf_pivot_reversal",

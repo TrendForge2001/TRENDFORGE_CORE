@@ -121,7 +121,7 @@ function Launcher({
   const [institutionalSignal, setInstitutionalSignal] = useState("");
   const [values, setValues] = useState<Record<keyof typeof defaults, string>>(
     Object.fromEntries(
-      Object.entries(defaults).map(([key, value]) => [key, String(key === "risk_percent" ? positionalRiskDefault(first?.strategy_id) : value)]),
+      Object.entries(defaults).map(([key, value]) => [key, String(key === "risk_percent" ? (first?.execution_profile?.research_risk_percent ?? positionalRiskDefault(first?.strategy_id)) : value)]),
     ) as Record<keyof typeof defaults, string>,
   );
   const [failure, setFailure] = useState("");
@@ -140,7 +140,7 @@ function Launcher({
   const needsBorrow = kind === "backtest" && strategy?.direction === "SHORT";
   const weeklyYearly = strategy?.strategy_id === "tf_netvol_ema_rsi_pivot" && strategy.execution_profile?.pivot_period === "YEAR";
   const allowMove =
-    !!strategy?.policy_overrides && !weeklyYearly &&
+    !!strategy?.policy_overrides && !weeklyYearly && strategy.execution_profile?.move_stop_after_partial !== false &&
     (chosen === "medium_term" || chosen === "long_term");
   const fixedCosts = !!strategy && strategy.strategy_id.includes("weekly");
   const fixedResearchAccount = !weeklyYearly && ["tf_netvol_ema_rsi_pivot", "tf_netvol_long_term", "tf_adx_trend_pullback"].includes(strategy?.strategy_id ?? "");
@@ -237,7 +237,7 @@ function Launcher({
             value={strategy?.strategy_id ?? ""}
             onChange={(event) => {
               setStrategyId(event.target.value);
-              setValues((old) => ({ ...old, risk_percent: String(positionalRiskDefault(event.target.value)) }));
+              setValues((old) => ({ ...old, risk_percent: String((options.find(item => item.strategy_id === event.target.value)?.execution_profile?.research_risk_percent ?? positionalRiskDefault(event.target.value))) }));
               setHorizon("");
               setBorrow(false);
               setMove(false);

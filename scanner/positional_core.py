@@ -26,3 +26,29 @@ def weekly_yearly(key):
 
 def priority(key):
     return 0 if enabled() and key == PRIMARY else 1
+
+
+FINAL_VERSION = "positional-flagships-risk-v4"
+FINAL_PROFILE = "selected-positional-flagships-v4"
+VWMA = "tf_daily_vwma20_50_rsi_fibonacci_yearly"
+FLAGSHIPS = frozenset({PRIMARY, MEDIUM})
+RESEARCH_CORE = FLAGSHIPS | {VWMA}
+
+
+def finalized():
+    return (
+        enabled()
+        and os.getenv("TRENDFORGE_POSITIONAL_FINAL_ENABLED", "").lower() == "true"
+    )
+
+
+def risk_version():
+    return FINAL_VERSION if finalized() else VERSION
+
+
+def profile_version():
+    return FINAL_PROFILE if finalized() else PROFILE_VERSION
+
+
+def research_key(key):
+    return finalized() and key in RESEARCH_CORE

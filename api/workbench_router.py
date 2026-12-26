@@ -140,7 +140,8 @@ def workbench_router(technical_getter, *, quote_getter=None, paper_auto_getter=N
                     "backtest_horizons": backtest_horizons,
                     "scanner": key in SCANNER_CHOICE_IDS,
                     "policy_overrides": active(key)
-                    or positional_core.weekly_yearly(key),
+                    or positional_core.weekly_yearly(key)
+                    or positional_core.research_key(key),
                     "execution_profile": (
                         positional_paper.PROFILES.get(key)
                         if positional_paper.enabled()

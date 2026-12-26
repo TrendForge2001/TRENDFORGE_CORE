@@ -60,7 +60,7 @@ def validate(key, plan, *, entry, stop, target, mode, restoring=False):
     from scanner import positional_core, positional_risk
 
     expected_risk_version = (
-        positional_core.VERSION
+        positional_core.risk_version()
         if positional_core.enabled()
         else positional_risk.VERSION
     )

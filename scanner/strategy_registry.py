@@ -867,7 +867,7 @@ _FROZEN_BY_ID = {}
 if positional_scope.enabled():
     from scanner import positional_core
 
-    REGISTRY_VERSION = ("strategy-v24-positional-core" if positional_core.enabled() else "strategy-v23-positional-risk" if positional_scope.risk_enabled()
+    REGISTRY_VERSION = ("strategy-v25-positional-flagships" if positional_core.finalized() else "strategy-v24-positional-core" if positional_core.enabled() else "strategy-v23-positional-risk" if positional_scope.risk_enabled()
                         else "strategy-v22-selected-positional-paper")
     _FROZEN_BY_ID = {
         item.strategy_id: replace(item, paper_eligible=False,
@@ -876,7 +876,7 @@ if positional_scope.enabled():
     }
     selected = {item.strategy_id: item for item in (*_PRE_SCOPE_STRATEGIES, *STRATEGIES)}
     STRATEGIES = tuple(
-        replace(selected[key], paper_eligible=True,
+        replace(selected[key], paper_eligible=key in positional_scope.IDS,
                 modes=("positional",) if positional_core.weekly_yearly(key) else selected[key].modes,
                 intervals=("1wk",) if positional_core.weekly_yearly(key) else selected[key].intervals,
                 indicators=tuple(name.replace("FIB_MONTH_", "FIB_YEAR_") for name in selected[key].indicators) if positional_core.weekly_yearly(key) else selected[key].indicators,
@@ -886,15 +886,23 @@ if positional_scope.enabled():
                 default_interval="1wk" if positional_core.weekly_yearly(key) else selected[key].default_interval,
                 name="Weekly NET VOLUME · Yearly Fibonacci" if positional_core.weekly_yearly(key) else selected[key].name,
                 implementation_status=(selected[key].implementation_status
-                                       if key in positional_scope.EMA_IDS else "dedicated_paper"),
+                                       if key in positional_scope.EMA_IDS else "dedicated_research" if positional_core.finalized() else "dedicated_paper"),
                 risk_rules=(
-                    (("Primary paper EMA100/200: 2% equity planned risk including modeled costs; 3.5% sizing floor; 33.3% position cap. Broker orders remain disabled." if positional_core.enabled() and key == positional_core.PRIMARY else "New paper entries: at most 0.5% equity planned risk including modeled costs; 3.5% sizing floor; 33.3% position-value cap. No fixed allocation."),
+                    (("Flagship paper EMA: 2% equity planned risk including modeled costs; 3.5% sizing floor; 33.3% position cap. Broker orders remain disabled." if positional_core.enabled() and key == positional_core.PRIMARY or positional_core.finalized() and key == positional_core.MEDIUM else "New paper entries: at most 0.5% equity planned risk including modeled costs; 3.5% sizing floor; 33.3% position-value cap. No fixed allocation."),
                      "All new selected longs require completed NIFTY 50 close >= daily EMA50 and RSI14 >=48; missing evidence blocks entry.")
                     if positional_scope.risk_enabled() else selected[key].risk_rules
                 ),
                 notes=(*selected[key].notes,
                        "Owner-selected forward paper profile; historical performance is not certified."))
-        for key in sorted(positional_scope.IDS)
+        for key in sorted(positional_scope.PROFILES)
+    )
+if positional_scope.enabled() and positional_core.finalized():
+    STRATEGIES = tuple(
+        replace(item,
+                indicators=tuple("VOL_SMA_20_PREV" if name == "VOL_SMA_20" else name for name in item.indicators) if item.strategy_id == positional_core.VWMA else item.indicators,
+                risk_rules=("Research only; new paper entries are disabled pending review.", "VWMA research uses 2% default risk and the preceding 20-bar volume average; stops are structural.")
+                if item.strategy_id not in positional_scope.IDS else item.risk_rules)
+        for item in STRATEGIES
     )
 _BY_ID = {**_SUSPENDED_BY_ID, **_RETIRED_BY_ID, **_FROZEN_BY_ID,
           **{item.strategy_id: item for item in STRATEGIES}}

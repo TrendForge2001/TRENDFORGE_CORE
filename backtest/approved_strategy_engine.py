@@ -53,6 +53,7 @@ class ApprovedStrategyBacktestEngine:
         risk_fraction=None,
         max_positions=MAX_POSITIONS,
         move_stop_after_partial=False,
+        entry_gate=None,
     ):
         from backtest.multi_strategy_backtest_engine import MultiStrategyBacktestEngine
         from backtest.portfolio_engine import SharedPortfolioEngine
@@ -406,6 +407,10 @@ class ApprovedStrategyBacktestEngine:
                     )
                     continue
                 symbol = candidate["symbol"]
+                blocked = entry_gate(entry_stamp) if entry_gate else None
+                if blocked:
+                    reject(symbol, entry_stamp, blocked)
+                    continue
                 signal_stamp = local(pd.Timestamp(candidate["entry_signal_at"]))
                 if mode == "intraday" and (
                     native.date() != signal_stamp.date()

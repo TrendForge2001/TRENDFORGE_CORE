@@ -14,6 +14,7 @@ SUPPORTED_VERSIONS = {
     scope.LEGACY_VERSION,
     risk_policy.PROFILE_VERSION,
     positional_core.PROFILE_VERSION,
+    positional_core.FINAL_PROFILE,
 }
 CUSTOM_IDS = frozenset({scope.VWMA, scope.NETVOL})
 
@@ -29,10 +30,19 @@ def supported(plan):
 def at_fill(evidence, entry):
     key = evidence["strategy_id"]
     version = evidence.get("execution_profile")
-    yearly_core = version == positional_core.PROFILE_VERSION
+    yearly_core = version in {
+        positional_core.PROFILE_VERSION,
+        positional_core.FINAL_PROFILE,
+    }
     revised = yearly_core or version == risk_policy.PROFILE_VERSION
-    risk_version = positional_core.VERSION if yearly_core else risk_policy.VERSION
-    if version not in SUPPORTED_VERSIONS or key not in scope.IDS:
+    risk_version = (
+        positional_core.FINAL_VERSION
+        if version == positional_core.FINAL_PROFILE
+        else positional_core.VERSION
+        if yearly_core
+        else risk_policy.VERSION
+    )
+    if version not in SUPPORTED_VERSIONS or key not in scope.PROFILES:
         raise ValueError("An approved positional execution profile is required")
     row = pd.Series(evidence["row"], name=pd.Timestamp(evidence["signal_at"]))
     previous = pd.Series(evidence["previous"])
@@ -100,7 +110,8 @@ def prepare(frame, plan, now):
             frame,
             weekly=True,
             now=now,
-            yearly=plan.get("policy_version") == positional_core.PROFILE_VERSION,
+            yearly=plan.get("policy_version")
+            in {positional_core.PROFILE_VERSION, positional_core.FINAL_PROFILE},
         )
     return vwma.prepare_daily(frame, now=now)
 

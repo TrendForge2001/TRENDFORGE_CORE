@@ -80,6 +80,7 @@ jobs:
       - name: Lint and format scoped release code
         run: |
           quality_paths=(
+            services/historical_positional_gate.py services/positional_final_campaign.py tests/test_positional_final.py
             scanner/positional_core.py services/positional_core_campaign.py tests/test_positional_core.py
             backtest/expansion_risk_profile.py tests/test_expansion_risk_research.py
             tests/support/legacy_research_catalog.py tests/test_workbench_bundle_reproducibility.py

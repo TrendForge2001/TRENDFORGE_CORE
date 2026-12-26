@@ -3,7 +3,7 @@
 from scanner import positional_core
 
 VERSION = "positional-paper-risk-v2"
-SUPPORTED_VERSIONS = {VERSION, positional_core.VERSION}
+SUPPORTED_VERSIONS = {VERSION, positional_core.VERSION, positional_core.FINAL_VERSION}
 PROFILE_VERSION = "selected-positional-paper-v2-risk"
 RISK_FRACTION = 0.005
 SIZING_FLOOR = 0.035
@@ -20,8 +20,14 @@ def active(plan):
 def fraction(plan):
     return (
         0.02
-        if plan.get("risk_policy_version") == positional_core.VERSION
-        and plan.get("strategy_id") == positional_core.PRIMARY
+        if (
+            plan.get("risk_policy_version") == positional_core.FINAL_VERSION
+            and plan.get("strategy_id") in positional_core.FLAGSHIPS
+        )
+        or (
+            plan.get("risk_policy_version") == positional_core.VERSION
+            and plan.get("strategy_id") == positional_core.PRIMARY
+        )
         else RISK_FRACTION
     )
 
@@ -47,12 +53,16 @@ def apply(plan, *, version=VERSION):
 
 def controls():
     return {
-        "version": positional_core.VERSION if positional_core.enabled() else VERSION,
+        "version": positional_core.risk_version()
+        if positional_core.enabled()
+        else VERSION,
         "primary_strategy_id": positional_core.PRIMARY
         if positional_core.enabled()
         else None,
         "strategy_risk_fractions": (
-            {
+            dict.fromkeys(positional_core.FLAGSHIPS, 0.02)
+            if positional_core.finalized()
+            else {
                 positional_core.PRIMARY: 0.02,
                 positional_core.MEDIUM: 0.005,
                 positional_core.NETVOL: 0.005,

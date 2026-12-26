@@ -15,7 +15,7 @@ from api.admin_auth import require_admin_api_key
 from core.deployment_role import on_render
 from core.storage_config import storage_health
 from models.research_request import ResearchRequest
-from scanner.positional_core import weekly_yearly
+from scanner.positional_core import research_key, weekly_yearly
 from services.cloud_workload_gate import CloudWorkloadBusy
 from services.research_batches import ResearchBatchManager, ResearchQueueFull
 
@@ -54,12 +54,26 @@ def research_reports_router(
             overrides | {"cost_bps", "slippage_bps"}
         ):
             raise HTTPException(422, "Backtest parameters require a backtest")
+        from scanner import positional_core
+
+        if (
+            positional_core.finalized()
+            and request.move_stop_after_partial is True
+            and any(
+                key in positional_core.FLAGSHIPS
+                for key in (request.strategy_ids or [request.strategy_id])
+            )
+        ):
+            raise HTTPException(422, "Flagship partial stop locks remain off")
         if payload.keys() & overrides:
             from backtest.expansion_risk_profile import RISK_SIZED
             from scanner.approved_strategies import active
 
             if not all(
-                active(key) or key in RISK_SIZED or weekly_yearly(key)
+                active(key)
+                or key in RISK_SIZED
+                or weekly_yearly(key)
+                or research_key(key)
                 for key in (request.strategy_ids or [request.strategy_id])
             ):
                 raise HTTPException(

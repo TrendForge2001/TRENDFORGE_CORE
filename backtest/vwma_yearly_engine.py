@@ -34,8 +34,13 @@ class VwmaYearlyBacktestEngine:
     final_target_reason = "R3_FINAL_TARGET"
     partial_target_reason = "R1_PARTIAL_PROFIT"
 
-    def __init__(self, *, strategy_engine=None):
+    def __init__(self, *, strategy_engine=None, finalized=False):
         self.strategies = strategy_engine
+        self.finalized = finalized
+        if finalized:
+            from scanner.vwma_yearly import FINAL_VERSION
+
+            self.VERSION = FINAL_VERSION
 
     def validate(self, strategy_id, mode, interval, frames):
         if strategy_id != STRATEGY_ID or mode != "swing" or interval != "1d":
@@ -95,12 +100,15 @@ class VwmaYearlyBacktestEngine:
         disk_rows=None,
         max_positions=MAX_POSITIONS,
         allocation_per_trade=None,
-        risk_fraction=0.005,
+        risk_fraction=None,
         max_position_fraction=None,
+        entry_gate=None,
     ):
         from backtest.portfolio_engine import SharedPortfolioEngine
         from scanner.multi_strategy_engine import EvaluationContext, MultiStrategyEngine
 
+        if risk_fraction is None:
+            risk_fraction = 0.02 if self.finalized else 0.005
         self.validate(strategy_id, mode, interval, frames)
         keys = self.indicator_keys(strategy_id)
         costs, slippage, tick, capital = map(
@@ -300,6 +308,10 @@ class VwmaYearlyBacktestEngine:
             )
             for candidate in ranked:
                 symbol = candidate["symbol"]
+                blocked = entry_gate(stamp) if entry_gate else None
+                if blocked:
+                    reject(symbol, stamp, blocked)
+                    continue
                 if len(positions) >= max_positions:
                     reject(symbol, stamp, "max_positions_reached")
                     continue
@@ -563,7 +575,7 @@ class VwmaYearlyBacktestEngine:
                         pending_exits[symbol] = "RSI_GAP_CLOSE_CONFIRMED_EXIT"
                     elif checks["selling_volume_and_close_below_support"]:
                         pending_exits[symbol] = "SELLING_VOLUME_SUPPORT_EXIT"
-                    elif evaluation.get("exit_triggered"):
+                    elif evaluation.get("exit_triggered") and not self.finalized:
                         pending_exits[symbol] = "BEARISH_SETUP_EXIT"
                     elif position["partial_taken"]:
                         close, volume, average = map(

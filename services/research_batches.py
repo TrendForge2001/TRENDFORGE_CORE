@@ -169,12 +169,14 @@ class ResearchBatchManager:
             and active(ids[0])
             and on_render()
         )
+        from scanner.positional_core import research_key
+
         if matched_source_id is not None:
             source = self.repository.get(matched_source_id)
             if (
                 kind != "backtest"
                 or len(ids) != 1
-                or not active(ids[0])
+                or not (active(ids[0]) or research_key(ids[0]))
                 or not source
                 or source["status"] != "completed"
                 or source["kind"] != "backtest"

@@ -72,6 +72,8 @@ class PortfolioBacktestService:
 
         net_volume = strategy_id in NETVOL_IDS
         core_netvol = positional_core.weekly_yearly(strategy_id)
+        final_core = positional_core.research_key(strategy_id)
+        final_vwma = final_core and strategy_id == positional_core.VWMA
         if core_netvol and mode != "positional":
             raise TechnicalTradingValidationError(
                 "Daily Net Volume is retired; choose weekly positional research"
@@ -99,7 +101,15 @@ class PortfolioBacktestService:
                 raise TechnicalTradingValidationError(
                     "Weekly Net Volume risk must be 0.5% to 2%"
                 )
-        if overrides and not (approved or risk_research or core_netvol):
+        if final_core:
+            overrides.setdefault("risk_fraction", 0.02)
+            if strategy_id in positional_core.FLAGSHIPS:
+                if overrides.get("move_stop_after_partial") is True:
+                    raise TechnicalTradingValidationError(
+                        "Flagship partial stop lock must remain off"
+                    )
+                overrides["move_stop_after_partial"] = False
+        if overrides and not (approved or risk_research or core_netvol or final_vwma):
             raise TechnicalTradingValidationError(
                 "Account overrides require an approved horizon strategy"
             )
@@ -273,6 +283,10 @@ class PortfolioBacktestService:
                         from scanner.weekly_floor import local_now
 
                         frame = prepare_daily(completed, now=now)
+                        if final_vwma:
+                            from scanner.vwma_yearly import prior_volume
+
+                            frame = prior_volume(frame)
                         cutoff = local_now(now) - pd.DateOffset(years=int(period[0]))
                         frame = frame.loc[frame.index >= cutoff]
                         if len(frame) < 60:
@@ -410,7 +424,16 @@ class PortfolioBacktestService:
             elif vwma_yearly:
                 from backtest.vwma_yearly_engine import VwmaYearlyBacktestEngine
 
-                engine = VwmaYearlyBacktestEngine()
+                engine = VwmaYearlyBacktestEngine(finalized=final_vwma)
+            entry_gate, gate_metadata = None, None
+            if final_core:
+                from services.historical_positional_gate import load_gate
+
+                entry_gate, gate_metadata = load_gate(
+                    service.market_data,
+                    first=next(iter(aligned.values())).index[0],
+                    now=now,
+                )
             signal_interval = (
                 "1wk" if net_volume and mode == "positional" else profile.interval
             )
@@ -419,6 +442,7 @@ class PortfolioBacktestService:
                 strategy_id=strategy_id,
                 mode=mode,
                 interval=signal_interval,
+                **({"entry_gate": entry_gate} if final_core else {}),
                 cost_bps=costs,
                 slippage_bps=slip,
                 liquidity_confirmation=liquidity_confirmation,
@@ -439,7 +463,7 @@ class PortfolioBacktestService:
                     }
                     if approved
                     else overrides
-                    if risk_research or core_netvol
+                    if risk_research or core_netvol or final_vwma
                     else {}
                 ),
             )
@@ -556,6 +580,12 @@ class PortfolioBacktestService:
                 paper_parity="signal_pivots_and_risk_sizing_only_live_index_gate_not_replayed",
                 source_policy_version=engine.VERSION,
             )
+        if final_core:
+            result["parameters"].update(
+                global_regime_gate=gate_metadata,
+                regime_gate_replayed=True,
+                move_stop_after_partial=False,
+            )
         if net_volume:
             result["engine"] = {
                 "name": "NetVolumePivotBacktestEngine",
@@ -593,9 +623,10 @@ class PortfolioBacktestService:
                 }
             )
         if vwma_yearly:
-            from scanner.vwma_yearly import VERSION
-
-            result["engine"] = {"name": "VwmaYearlyBacktestEngine", "version": VERSION}
+            result["engine"] = {
+                "name": "VwmaYearlyBacktestEngine",
+                "version": engine.VERSION,
+            }
             result["parameters"].update(
                 {
                     "entry_fill": "next_session_open_plus_slippage",
@@ -617,12 +648,21 @@ class PortfolioBacktestService:
                         "raise_to_R1_R2_after_completed_high_volume_close"
                     ),
                     "annual_levels_frozen_at_entry": True,
-                    "bearish_signal_action": "exit_existing_long_only",
-                    "risk_fraction": 0.005,
+                    "bearish_signal_action": "native_conditional_exits_only"
+                    if final_vwma
+                    else "exit_existing_long_only",
+                    "risk_fraction": overrides["risk_fraction"]
+                    if final_vwma
+                    else 0.005,
                     "risk_basis": (
                         "planned_conditional_reference_not_guaranteed_maximum_loss"
                     ),
-                    "volume_average": "SMA20_including_signal_session",
+                    "volume_average": "SMA20_prev"
+                    if final_vwma
+                    else "SMA20_including_signal_session",
+                    "exit_policy_version": engine.VERSION,
+                    "bearish_setup_exit_enabled": not final_vwma,
+                    "move_stop_after_partial": False,
                     "volume_multiplier": 1.0,
                     "pivot_type": "Fibonacci",
                     "pivot_timeframe": "previous_calendar_year",
