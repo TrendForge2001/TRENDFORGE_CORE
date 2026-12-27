@@ -50,6 +50,7 @@ function ScanResults({ result, daily }: { result: ScanResult; daily: boolean }) 
           </tr>)}</tbody>
         </table></div>
       )}
+      {!matches.length && <p>{unavailable.length === result.rows.length ? "Candle data was unavailable for this scan." : "No stocks matched this pattern."}</p>}
       {!!unavailable.length && (
         <details><summary>Unavailable stocks</summary>
           <Facts label="Unavailable stocks" rows={unavailable.map(row => [row.symbol, row.reason])} />
@@ -59,7 +60,15 @@ function ScanResults({ result, daily }: { result: ScanResult; daily: boolean }) 
   );
 }
 
-export default function StreakScanners() {
+const reversalIds = new Set([
+  "tf_scan_hammer_1d",
+  "tf_scan_inverted_hammer_15m",
+  "tf_scan_bullish_engulfing_1h",
+  "tf_scan_bearish_engulfing_1h",
+]);
+
+export default function StreakScanners({ reversalOnly = false }: { reversalOnly?: boolean }) {
+  const available = reversalOnly ? scanners.filter(scanner => reversalIds.has(scanner.id)) : scanners;
   const { read } = useWorkspace();
   const active = useRef<string | null>(null);
   const [running, setRunning] = useState<string | null>(null);
@@ -89,13 +98,13 @@ export default function StreakScanners() {
     <>
       <header className="page-heading">
         <div>
-          <h1>Streak Scanners</h1>
-          <p>{scanners.length} Nifty 50 scanners using completed Kite candles.</p>
+          <h1>{reversalOnly ? "Candlestick Patterns" : "Streak Scanners"}</h1>
+          <p>{reversalOnly ? "Scan Nifty 50 for reversal patterns on completed Kite candles." : `${available.length} Nifty 50 scanners using completed Kite candles.`}</p>
         </div>
         <a className="button" href="/app/workbench/strategy-basket/">Open EMA and pivot strategy basket</a>
       </header>
       <div className="strategy-grid streak-grid">
-        {scanners.map(scanner => {
+        {available.map(scanner => {
           const runState = runs[scanner.id];
           const note = reviewNotes[scanner.number];
           const heading = `streak-${scanner.id}`;

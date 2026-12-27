@@ -2,6 +2,7 @@ export const views = [
   "command-centre",
   "scanner",
   "streak-scanners",
+  "candlestick-patterns",
   "strategy-basket",
   "stocks",
   "backtests",
