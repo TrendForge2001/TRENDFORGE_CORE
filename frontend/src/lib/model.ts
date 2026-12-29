@@ -11,6 +11,7 @@ export const views = [
   "fundamentals",
   "institutional",
   "strategies",
+  "strategy-builder",
   "runs",
   "health",
 ] as const;

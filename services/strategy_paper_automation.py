@@ -92,31 +92,17 @@ class StrategyPaperAutomation:
         self._allowed_strategy_ids: tuple[str, ...] | None = None
         try:
             allowed = self._executable_strategy_ids()
-            from scanner.paper_scope import all_enabled
-            from scanner.positional_paper import enabled as positional_enabled
-
-            self._net_volume_only = (
-                allowed == NETVOL_IDS or all_enabled() or positional_enabled()
-            )
+            self._net_volume_only = True
             configured = os.getenv("TRENDFORGE_PAPER_STRATEGY_IDS")
             if configured is not None:
                 self._allowed_strategy_ids = ()
                 configured_ids = tuple(
                     dict.fromkeys(value.strip() for value in configured.split(","))
                 )
-                if not set(configured_ids).issubset(allowed):
-                    # Only recognized retired deployment scopes can migrate.
-                    if not configured_ids or any(
-                        get_strategy(key).get("implementation_status")
-                        not in {
-                            "suspended_strategy",
-                            "suspended_horizon",
-                            "suspended_bearish",
-                        }
-                        for key in configured_ids
-                    ):
-                        raise ValueError("Invalid configured paper strategies")
-                    configured_ids = (NETVOL_ID,)
+                # A saved deployment can name strategies retired from new paper entries.
+                configured_ids = tuple(key for key in configured_ids if key in allowed)
+                if not configured_ids:
+                    configured_ids = tuple(sorted(allowed))
                 self._allowed_strategy_ids = configured_ids
                 self._strategy_ids = list(configured_ids)
             saved = repository.load_state(self.CONFIG_KEY)
@@ -192,7 +178,8 @@ class StrategyPaperAutomation:
         return {
             row["strategy_id"]
             for row in list_strategies()
-            if row["paper_eligible"] and not requires_review(row["strategy_id"])
+            if row["strategy_id"] in NETVOL_IDS
+            and row["paper_eligible"] and not requires_review(row["strategy_id"])
         }
 
     def _now(self) -> datetime:
@@ -239,8 +226,12 @@ class StrategyPaperAutomation:
             ):
                 raise ValueError("A newer paper control command superseded this start")
         if enabled:
+            if not self._executable_strategy_ids():
+                raise ValueError("No Net Volume strategy is eligible for paper entry")
+            if strategy_ids is not None and not set(strategy_ids).issubset(NETVOL_IDS):
+                raise ValueError("Only Net Volume strategies can open new paper positions")
             if self._net_volume_only:
-                from scanner.paper_scope import ALL_IDS, eligible_ids
+                from scanner.paper_scope import eligible_ids
 
                 if strategy_ids is not None and (
                     not strategy_ids
@@ -248,11 +239,7 @@ class StrategyPaperAutomation:
                     or (
                         len(strategy_ids) > 1
                         and set(strategy_ids)
-                        != (
-                            positional_paper.IDS
-                            if positional_paper.enabled()
-                            else ALL_IDS
-                        )
+                        != self._executable_strategy_ids()
                     )
                 ):
                     raise ValueError(
@@ -621,7 +608,8 @@ class StrategyPaperAutomation:
                     "name": row["name"],
                     "modes": row["modes"],
                     "direction": row.get("direction", "LONG"),
-                    "paper_eligible": row["paper_eligible"]
+                    "paper_eligible": row["strategy_id"] in NETVOL_IDS
+                    and row["paper_eligible"]
                     and (
                         self._allowed_strategy_ids is None
                         or row["strategy_id"] in self._allowed_strategy_ids
