@@ -41,7 +41,6 @@ import { running, useWorkspace, type Launch } from "./workspace-state";
 import { Overlay } from "./ui/overlay";
 import CommandCentre from "./command-centre";
 import Scanner from "./scanner";
-import StrategyBasket from "./strategy-basket";
 import StrategyBuilder from "./strategy-builder";
 import StreakScanners from "./streak-scanners";
 import PaperTools from "./paper-tools";
@@ -55,7 +54,7 @@ const links = [
   { route: "command-centre", label: "Command Centre", icon: LayoutDashboard },
   { route: "scanner", label: "Scanner Workbench", icon: Crosshair },
   { route: "candlestick-patterns", label: "Candlestick Patterns", icon: Crosshair },
-  { route: "strategy-basket", label: "Strategy Basket", icon: ListChecks },
+  { route: "strategy-basket", label: "Net Volume Scanners", icon: ListChecks },
   { route: "stocks", label: "Stock Reports", icon: FileChartColumn },
   { route: "backtests", label: "Backtest Lab", icon: FlaskConical },
   { route: "paper", label: "Paper Trading", icon: PanelsTopLeft },
@@ -626,7 +625,7 @@ export default function Workspace({ view }: { view: View }) {
             <button
               className="button primary scan-action"
               aria-label="Run New Scan"
-              onClick={() => setLauncher({ kind: "scan" })}
+              onClick={() => location.assign("/app/workbench/strategy-basket/")}
             >
               <Play size={14} />
               <span>Run New Scan</span>
@@ -648,9 +647,9 @@ export default function Workspace({ view }: { view: View }) {
           ) : view === "candlestick-patterns" ? (
             <StreakScanners reversalOnly />
           ) : view === "streak-scanners" ? (
-            <StrategyBasket />
+            <StreakScanners volumeOnly />
           ) : view === "strategy-basket" ? (
-            <StrategyBasket />
+            <StreakScanners volumeOnly />
           ) : view === "stocks" || view === "fundamentals" ? (
             <Suspense fallback={<p role="status">Loading stock reports…</p>}>
               <StockReports fundamentals={view === "fundamentals"} />
