@@ -42,6 +42,7 @@ import { Overlay } from "./ui/overlay";
 import CommandCentre from "./command-centre";
 import Scanner from "./scanner";
 import StrategyBasket from "./strategy-basket";
+import StrategyBuilder from "./strategy-builder";
 import StreakScanners from "./streak-scanners";
 import PaperTools from "./paper-tools";
 import KiteWindow from "./kite-window";
@@ -62,6 +63,7 @@ const links = [
   { route: "fundamentals", label: "Fundamentals", icon: FileChartColumn },
   { route: "institutional", label: "Institutional Data", icon: Layers3 },
   { route: "strategies", label: "Strategy Registry", icon: Layers3 },
+  { route: "strategy-builder", label: "Strategy Builder", icon: Layers3 },
   { route: "runs", label: "Audit & Exports", icon: ClipboardList },
   { route: "health", label: "Risk & Data Health", icon: ShieldCheck },
 ] as const;
@@ -661,6 +663,8 @@ export default function Workspace({ view }: { view: View }) {
             <KiteWindow />
           ) : view === "institutional" ? (
             <InstitutionalData />
+          ) : view === "strategy-builder" ? (
+            <StrategyBuilder />
           ) : view === "strategies" ? (
             <Strategies
               onLaunch={(strategy) =>
