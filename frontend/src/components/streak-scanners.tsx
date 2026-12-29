@@ -67,8 +67,8 @@ const reversalIds = new Set([
   "tf_scan_bearish_engulfing_1h",
 ]);
 
-export default function StreakScanners({ reversalOnly = false }: { reversalOnly?: boolean }) {
-  const available = reversalOnly ? scanners.filter(scanner => reversalIds.has(scanner.id)) : scanners;
+export default function StreakScanners({ reversalOnly = false, volumeOnly = false }: { reversalOnly?: boolean; volumeOnly?: boolean }) {
+  const available = scanners.filter(scanner => volumeOnly ? "volumeMultiple" in scanner : reversalOnly ? reversalIds.has(scanner.id) : !("volumeMultiple" in scanner));
   const { read } = useWorkspace();
   const active = useRef<string | null>(null);
   const [running, setRunning] = useState<string | null>(null);
@@ -98,10 +98,10 @@ export default function StreakScanners({ reversalOnly = false }: { reversalOnly?
     <>
       <header className="page-heading">
         <div>
-          <h1>{reversalOnly ? "Candlestick Patterns" : "Streak Scanners"}</h1>
-          <p>{reversalOnly ? "Scan Nifty 50 for reversal patterns on completed Kite candles." : `${available.length} Nifty 50 scanners using completed Kite candles.`}</p>
+          <h1>{volumeOnly ? "Net Volume Scanners" : reversalOnly ? "Candlestick Patterns" : "Streak Scanners"}</h1>
+          <p>{volumeOnly ? "Scan Nifty 50 for bullish four-hour volume breakouts." : reversalOnly ? "Scan Nifty 50 for reversal patterns on completed Kite candles." : `${available.length} Nifty 50 scanners using completed Kite candles.`}</p>
         </div>
-        <a className="button" href="/app/workbench/strategy-basket/">Open EMA and pivot strategy basket</a>
+        {!volumeOnly && <a className="button" href="/app/workbench/strategy-basket/">Open Net Volume Scanners</a>}
       </header>
       <div className="strategy-grid streak-grid">
         {available.map(scanner => {

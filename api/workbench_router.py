@@ -226,6 +226,10 @@ def workbench_router(technical_getter, *, quote_getter=None, paper_auto_getter=N
                 raise HTTPException(
                     503, "A complete Nifty 50 membership list is unavailable"
                 )
+            if "volumeMultiple" in definition:
+                from services.volume_breakout_scan import run_volume_scan
+
+                return run_volume_scan(definition, symbols, technical_getter())
             return run_scan(definition, symbols, technical_getter())
         except HTTPException:
             raise
