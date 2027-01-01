@@ -60,7 +60,6 @@ async def forward_research(scope, path, receive, send):
         return False
     volume_scan = path in {
         "/workbench/streak-scan/tf_scan_volume_breakout_2x",
-        "/workbench/streak-scan/tf_scan_volume_breakout_3x",
     }
     query = scope.get("query_string", b"")
     if scope["method"] == "GET" and parse_qs(query.decode()).get("archive") == [

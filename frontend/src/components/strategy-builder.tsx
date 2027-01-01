@@ -12,7 +12,7 @@ export default function StrategyBuilder() {
     setDraft({
       name: String(fields.get("name")).trim(),
       timeframe: String(fields.get("timeframe")),
-      entry: `Enter on the next candle after a completed bullish pivot breakout or reversal with at least ${fields.get("volume")}× the average volume of the previous 20 comparable candles.`,
+      entry: `Enter on the next candle after a completed bullish pivot breakout or reversal with at least 2× the average volume of the previous 20 comparable candles.`,
       confirmation: String(fields.get("pattern")),
       stop: "Place the stop one tick below the qualifying pivot.",
       target: "Use the first pivot 5%–10% above the fill. Skip when no pivot qualifies.",
@@ -37,7 +37,6 @@ export default function StrategyBuilder() {
       <form onSubmit={generate}>
         <label>Strategy name <input name="name" required maxLength={80} pattern=".*\S.*" /></label>
         <label>Candle timeframe <select name="timeframe" defaultValue="4 hours"><option>4 hours</option><option>Daily</option></select></label>
-        <label>Volume threshold <select name="volume"><option value="2">2×</option><option value="2.5">2.5×</option><option value="3">3×</option></select></label>
         <label>Reversal confirmation <select name="pattern"><option>Hammer or bullish engulfing</option><option>Hammer</option><option>Bullish engulfing</option></select></label>
         <button className="button primary" type="submit">Generate draft</button>
       </form>
