@@ -62,3 +62,76 @@ def run_volume_scan(definition, symbols, technical, *, now=None, include_signal=
         "rows": rows,
         "metric_unit": "×",
     }
+
+
+class VolumeScanJob:
+    """One shared in-memory run for both thresholds on the Research worker."""
+
+    def __init__(self, technical_getter, members_getter):
+        from threading import Lock
+
+        self._lock = Lock()
+        self._technical_getter = technical_getter
+        self._members_getter = members_getter
+        self._state = {"status": "idle"}
+        self._session = None
+
+    def status(self, definition):
+        with self._lock:
+            state = self._state
+        if state["status"] != "completed":
+            return state
+        base = state["result"]
+        rows = [
+            {**row, "status": "no_match"}
+            if row["status"] == "match" and row["metric"] < definition["volumeMultiple"]
+            else row
+            for row in base["rows"]
+        ]
+        return {
+            "status": "completed",
+            "result": {**base, "rows": rows, "scanner_id": definition["id"]},
+        }
+
+    def start(self, definition, *, now=None):
+        from threading import Thread
+
+        now = now or datetime.now(IST)
+        session = latest_completed_session(now, close_time=time(13, 15))
+        with self._lock:
+            active = self._state["status"] == "running"
+            cached = self._state["status"] == "completed" and self._session == session
+            if not active and not cached:
+                self._session = session
+                self._state = {"status": "running"}
+                Thread(
+                    target=self._run, args=(now,), name="volume-scan", daemon=True
+                ).start()
+        return self.status(definition)
+
+    def _run(self, now):
+        from services.streak_scans import SCAN_LOCK
+
+        try:
+            with SCAN_LOCK:
+                symbols = self._members_getter()
+                result = run_volume_scan(
+                    {"id": "volume", "volumeMultiple": 2},
+                    symbols,
+                    self._technical_getter(),
+                    now=now,
+                )
+            if all(row["status"] == "unavailable" for row in result["rows"]):
+                state = {
+                    "status": "failed",
+                    "detail": "Kite candle data was unavailable for all stocks.",
+                }
+            else:
+                state = {"status": "completed", "result": result}
+        except Exception:
+            state = {
+                "status": "failed",
+                "detail": "Volume scan failed. Check Kite and market-data readiness.",
+            }
+        with self._lock:
+            self._state = state
