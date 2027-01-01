@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextvars import copy_context
 from datetime import datetime, timedelta
 import logging
 import threading
@@ -442,6 +443,7 @@ class KiteProvider(MarketDataProvider):
         ) as executor:
             futures = {
                 executor.submit(
+                    copy_context().run,
                     self.candles,
                     symbol,
                     period=period,

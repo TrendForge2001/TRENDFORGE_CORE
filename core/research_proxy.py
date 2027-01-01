@@ -58,6 +58,10 @@ async def forward_research(scope, path, receive, send):
     )
     if host_role() != "paper" or not is_research_path:
         return False
+    volume_scan = path in {
+        "/workbench/streak-scan/tf_scan_volume_breakout_2x",
+        "/workbench/streak-scan/tf_scan_volume_breakout_3x",
+    }
     query = scope.get("query_string", b"")
     if scope["method"] == "GET" and parse_qs(query.decode()).get("archive") == [
         "local"
@@ -133,6 +137,7 @@ async def forward_research(scope, path, receive, send):
                 params=query.decode(),
                 content=bytes(body),
                 headers=headers,
+                **({"timeout": httpx.Timeout(600, connect=5)} if volume_scan else {}),
             ) as upstream:
                 if (
                     upstream.status_code == 404
@@ -168,8 +173,12 @@ async def forward_research(scope, path, receive, send):
         # A timed-out POST may already have created a job: never retry it here.
         await JSONResponse(
             {
-                "detail": "Research service is unavailable. "
-                "Check Jobs before submitting again."
+                "detail": (
+                    "The volume scan did not return a result. If the research scanner "
+                    "is still busy, wait for it to finish before retrying."
+                    if volume_scan
+                    else "Research service is unavailable. Check Jobs before submitting again."
+                )
             },
             status_code=503,
         )(scope, receive, send)
