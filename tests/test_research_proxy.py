@@ -248,3 +248,19 @@ def test_session_failure_never_queues_research_job(app, monkeypatch):
     assert response.status_code == 503 and "synchronized" in response.text
     assert len(requests) == 1
     assert "private failure" not in response.text
+
+
+def test_volume_scan_allows_two_paced_history_fetches(app, monkeypatch):
+    def handler(request):
+        assert request.extensions["timeout"]["read"] == 600
+        assert request.extensions["timeout"]["connect"] == 5
+        return httpx.Response(200, json={"rows": []})
+
+    remote(monkeypatch, handler)
+    monkeypatch.setenv("TRENDFORGE_RESEARCH_KITE_SESSION_SYNC", "false")
+    response = app.post(
+        "/api/workbench/streak-scan/tf_scan_volume_breakout_2x",
+        json={},
+        headers={"x-trendforge-workbench": "1"},
+    )
+    assert response.status_code == 200

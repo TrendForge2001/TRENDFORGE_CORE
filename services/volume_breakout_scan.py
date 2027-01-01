@@ -1,23 +1,27 @@
 """Research scan for full NSE opening-block volume breakouts."""
 
-from datetime import datetime
+from datetime import datetime, time
 
 import pandas as pd
 
 from indicators.approved_strategies import reference_maps
 from scanner.four_hour_volume import breakout, opening_blocks
-from services.streak_scans import IST, _bars, _expected_bar
+from providers.kite_scan_pacing import paced_kite_scan
+from services.streak_scans import IST, _bars
+from services.trading_calendar import latest_completed_session
 
 
 def run_volume_scan(definition, symbols, technical, *, now=None, include_signal=False):
     now = now or datetime.now(IST)
-    expected = _expected_bar(now, "240m")
-    history, _ = technical.market_data.batch_candles_with_errors(
-        symbols=symbols, period="55d", interval="15m"
-    )
-    daily, _ = technical.market_data.batch_candles_with_errors(
-        symbols=symbols, period="120d", interval="1d"
-    )
+    session = latest_completed_session(now, close_time=time(13, 15))
+    expected = pd.Timestamp(datetime.combine(session, time(9, 15), IST))
+    with paced_kite_scan():
+        history, _ = technical.market_data.batch_candles_with_errors(
+            symbols=symbols, period="55d", interval="15m"
+        )
+        daily, _ = technical.market_data.batch_candles_with_errors(
+            symbols=symbols, period="120d", interval="1d"
+        )
     rows = []
     for symbol in symbols:
         row = {"symbol": symbol, "status": "unavailable"}
