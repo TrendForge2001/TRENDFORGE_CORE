@@ -12,7 +12,7 @@ IST = ZoneInfo("Asia/Kolkata")
 NEXT_CANDLE = time(13, 15)
 SESSION_CLOSE = time(15, 30)
 STRATEGY_ID = "tf_four_hour_volume_breakout"
-VOLUME_STRATEGIES = {STRATEGY_ID: 2, "tf_four_hour_volume_breakout_3x": 3}
+VOLUME_STRATEGIES = {STRATEGY_ID: 2}
 VOLUME_PERIOD = 20
 MIN_VOLUME_MULTIPLE = 2.0
 

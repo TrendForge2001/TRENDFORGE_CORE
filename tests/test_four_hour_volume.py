@@ -228,3 +228,5 @@ def test_new_backtest_settings_reject_legacy_strategies():
         assert settings["interval"] == "15m"
     with pytest.raises(ValueError, match="four-hour"):
         volume_backtest_settings("long_term", "tf_long_ema100_200")
+    with pytest.raises(ValueError, match="four-hour"):
+        volume_backtest_settings("short_term", "tf_four_hour_volume_breakout_3x")
