@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, StrictBool
 from api.admin_auth import require_admin_api_key
 from config.stock_lists import EQUITY_STOCK_LISTS, stock_list_label
 from scanner import positional_core, positional_paper
-from scanner.approved_strategies import active, exit_only
+from scanner.approved_strategies import active
 from scanner.portfolio_policy import number
 from scanner.strategy_horizons import HORIZONS, horizon_strategies
 from scanner.strategy_registry import (
@@ -98,6 +98,7 @@ def workbench_router(technical_getter, *, quote_getter=None, paper_auto_getter=N
 
     @router.get("/catalog")
     def catalog():
+        from scanner.four_hour_volume import VOLUME_STRATEGIES
         from services.stock_report_service import DEFAULTS
 
         choices = {}
@@ -126,12 +127,7 @@ def workbench_router(technical_getter, *, quote_getter=None, paper_auto_getter=N
                 else "RESEARCH"
             )
             horizons = choices.get(key, [])
-            backtest_horizons = [
-                horizon
-                for horizon in horizons
-                if not active(key)
-                or not exit_only(key, "intraday" if horizon == "intraday" else "swing")
-            ]
+            backtest_horizons = []
             rows.append(
                 {
                     **definition,
@@ -149,6 +145,15 @@ def workbench_router(technical_getter, *, quote_getter=None, paper_auto_getter=N
                     ),
                 }
             )
+        rows.extend({
+            "strategy_id": key, "name": f"{multiple}× Four-hour Net Volume Breakout",
+            "description": "Bullish volume breakout or pivot reversal on the completed NSE opening block.",
+            "direction": "LONG", "modes": ["swing"], "lifecycle": "RESEARCH",
+            "horizons": ["short_term"], "backtest_horizons": ["short_term"],
+            "scanner": False, "policy_overrides": False,
+            "entry_rules": [f"Volume at least {multiple}× the prior 20 opening blocks; enter at the next candle open."],
+            "exit_rules": ["One tick below the entry pivot or the first qualifying pivot 5–10% above the fill."],
+        } for key, multiple in VOLUME_STRATEGIES.items())
         return {
             "version": REGISTRY_VERSION,
             "strategies": rows,

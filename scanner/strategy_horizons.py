@@ -102,6 +102,27 @@ def horizon_strategies(horizon: str) -> dict[str, dict]:
     )
 
 
+def volume_backtest_settings(horizon, strategy_id, period=None):
+    from scanner.four_hour_volume import VOLUME_STRATEGIES
+
+    if (
+        horizon != "short_term"
+        or strategy_id not in VOLUME_STRATEGIES
+        or period not in (None, "30d")
+    ):
+        raise ValueError(
+            "Choose a four-hour Net Volume backtest with 30 days of history"
+        )
+    return {
+        "horizon": horizon,
+        "strategy_id": strategy_id,
+        "mode": "swing",
+        "interval": "15m",
+        "period": "30d",
+        "short_borrow_available": False,
+    }
+
+
 def horizon_strategy(horizon: str, strategy_id: str, period: str | None = None) -> dict:
     for row in horizon_strategies(horizon).values():
         if row["strategy_id"] == strategy_id:

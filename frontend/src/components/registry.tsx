@@ -143,8 +143,8 @@ export function Strategies({
   onLaunch: (strategy: Strategy) => void;
 }) {
   const { catalog, catalogError, summaries } = useWorkspace();
-  const [filter, setFilter] = useState("Active");
-  const items = catalog.strategies.filter((item) =>
+  const [filter, setFilter] = useState("RESEARCH");
+  const items = catalog.strategies.filter((item) => item.strategy_id.startsWith("tf_four_hour_volume_breakout")).filter((item) =>
     filter === "Active"
       ? item.lifecycle !== "RESEARCH"
       : item.lifecycle === filter,

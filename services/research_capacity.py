@@ -13,12 +13,15 @@ def estimated_rows(settings):
     from scanner.annual_exit_policy import AFFECTED
     from scanner.approved_strategies import active
     from scanner.expansion_setups import SETUPS
+    from scanner.four_hour_volume import VOLUME_STRATEGIES
     from scanner.netvol_ema_rsi_pivot import LONG_STRATEGY_ID as NETVOL_LONG_ID
     from scanner.netvol_ema_rsi_pivot import STRATEGY_ID as NETVOL_ID
     from scanner.vwma_yearly import STRATEGY_ID as VWMA_YEARLY_ID
     from scanner.weekly_floor import STRATEGY_ID, local_now
     from services.research_history import expansion_fetch_days, fetch_days
 
+    if settings.get("strategy_id") in VOLUME_STRATEGIES:
+        return 85 * 25 + 150
     if settings.get("strategy_id") in SETUPS:
         return expansion_fetch_days(None, settings["period"])
 
