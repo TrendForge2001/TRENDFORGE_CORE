@@ -80,10 +80,23 @@ export default function StreakScanners({ reversalOnly = false, volumeOnly = fals
     setRunning(scanner.id);
     setRuns(previous => ({ ...previous, [scanner.id]: {} }));
     try {
-      const result = await read<ScanResult>(`workbench/streak-scan/${scanner.id}`, {
-        method: "POST",
-        body: "{}",
-      });
+      const path = `workbench/streak-scan/${scanner.id}`;
+      const request = { method: "POST", body: "{}" };
+      let result: ScanResult;
+      if ("volumeMultiple" in scanner) {
+        type VolumeJob = { status: string; result?: ScanResult; detail?: string };
+        let job = await read<VolumeJob>(path, request);
+        while (job.status === "running") {
+          await new Promise(resolve => setTimeout(resolve, 4000));
+          job = await read<VolumeJob>(path);
+        }
+        if (job.status !== "completed" || !job.result) {
+          throw new Error(job.detail ?? "The scan worker restarted. Run the scanner again.");
+        }
+        result = job.result;
+      } else {
+        result = await read<ScanResult>(path, request);
+      }
       setRuns(previous => ({ ...previous, [scanner.id]: { result } }));
     } catch (failure) {
       const error = failure instanceof Error ? failure.message : "Unable to run scanner.";

@@ -250,9 +250,9 @@ def test_session_failure_never_queues_research_job(app, monkeypatch):
     assert "private failure" not in response.text
 
 
-def test_volume_scan_allows_two_paced_history_fetches(app, monkeypatch):
+def test_volume_scan_allows_short_status_polls(app, monkeypatch):
     def handler(request):
-        assert request.extensions["timeout"]["read"] == 600
+        assert request.extensions["timeout"]["read"] == 30
         assert request.extensions["timeout"]["connect"] == 5
         return httpx.Response(200, json={"rows": []})
 
@@ -264,3 +264,4 @@ def test_volume_scan_allows_two_paced_history_fetches(app, monkeypatch):
         headers={"x-trendforge-workbench": "1"},
     )
     assert response.status_code == 200
+    assert app.get("/api/workbench/streak-scan/tf_scan_volume_breakout_2x").status_code == 200

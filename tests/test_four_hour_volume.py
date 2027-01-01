@@ -76,3 +76,36 @@ def test_paper_poll_submits_once_with_fresh_pivot_bracket(monkeypatch):
     )
     assert four_hour_paper.run(automation, 1, now)["opened"] == 1
     assert four_hour_paper.run(automation, 1, now)["status"] == "four_hour_session_processed"
+
+
+def test_volume_thresholds_share_background_job(monkeypatch):
+    from threading import Event
+
+    from services import volume_breakout_scan as scan
+
+    entered, finish = Event(), Event()
+    calls = []
+
+    def run(*args, **kwargs):
+        calls.append(1)
+        entered.set()
+        assert finish.wait(5)
+        return {"rows": [{"symbol": "TEST", "status": "match", "metric": 2.5}]}
+
+    monkeypatch.setattr(scan, "run_volume_scan", run)
+    job = scan.VolumeScanJob(lambda: None, lambda: ["TEST"])
+    two = {"id": "two", "volumeMultiple": 2}
+    three = {"id": "three", "volumeMultiple": 3}
+    now = pd.Timestamp("2026-12-30 13:16", tz="Asia/Kolkata").to_pydatetime()
+    assert job.start(two, now=now)["status"] == "running"
+    assert entered.wait(5)
+    assert job.start(three, now=now)["status"] == "running"
+    finish.set()
+    from time import monotonic, sleep
+
+    deadline = monotonic() + 5
+    while job.status(two)["status"] == "running" and monotonic() < deadline:
+        sleep(0.01)
+    assert job.status(two)["result"]["rows"][0]["status"] == "match"
+    assert job.status(three)["result"]["rows"][0]["status"] == "no_match"
+    assert calls == [1]

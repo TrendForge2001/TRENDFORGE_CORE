@@ -65,6 +65,10 @@ WRITE = frozenset(
 UPLOADS = {"/institutional/big-shark/import", "/institutional/big-shark/trades/import"}
 KITE_UNLOCK = "/workspace/kite/manual/unlock"
 STREAK_SCAN = re.compile(r"/workbench/streak-scan/tf_scan_[a-z0-9_]+")
+VOLUME_SCAN_STATUS = {
+    "/workbench/streak-scan/tf_scan_volume_breakout_2x",
+    "/workbench/streak-scan/tf_scan_volume_breakout_3x",
+}
 SCAN_RECHECK = re.compile(r"/reports/batches/[\w.:-]+/(?:retry-errors|cancel)")
 ADMIN_HEADER = ADMIN_API_KEY_HEADER.lower().encode("ascii")
 
@@ -93,7 +97,14 @@ class OwnerWorkbenchAPI:
                 and path
                 in {"/paper/automation", "/institutional/big-shark/sources/config"}
             )
-            or (method == "GET" and (path in WATCHLIST_READS or READ.fullmatch(path)))
+            or (
+                method == "GET"
+                and (
+                    path in WATCHLIST_READS
+                    or READ.fullmatch(path)
+                    or path in VOLUME_SCAN_STATUS
+                )
+            )
             or (
                 method == "POST"
                 and (

@@ -128,7 +128,7 @@ async def forward_research(scope, path, receive, send):
             trust_env=False,
         ) as client:
             needs_session = scope["method"] == "POST" and not path.endswith("/cancel")
-            needs_session |= path.startswith("/workbench/streak-scan/")
+
             if needs_session and sync_enabled():
                 await sync_session(client, origin, key)
             async with client.stream(
@@ -137,7 +137,6 @@ async def forward_research(scope, path, receive, send):
                 params=query.decode(),
                 content=bytes(body),
                 headers=headers,
-                **({"timeout": httpx.Timeout(600, connect=5)} if volume_scan else {}),
             ) as upstream:
                 if (
                     upstream.status_code == 404
@@ -174,8 +173,7 @@ async def forward_research(scope, path, receive, send):
         await JSONResponse(
             {
                 "detail": (
-                    "The volume scan did not return a result. If the research scanner "
-                    "is still busy, wait for it to finish before retrying."
+                    "Could not reach the volume scan worker. Reopen the scanner to check its status."
                     if volume_scan
                     else "Research service is unavailable. Check Jobs before submitting again."
                 )
