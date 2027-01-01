@@ -17,7 +17,7 @@ class AutomationControl(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: StrictBool
     admission_mode: Literal["validated", "research", "net_volume"] = "validated"
-    universe: Literal["NIFTY 100", "NIFTY 200", "NIFTY 500"] = "NIFTY 500"
+    universe: Literal["NIFTY 50", "NIFTY 100", "NIFTY 200", "NIFTY 500"] = "NIFTY 50"
     symbols: list[str] | None = Field(
         default=None, min_length=1, max_length=MAX_SCAN_SYMBOLS
     )
@@ -66,7 +66,7 @@ def paper_automation_router(
         except ValueError:
             raise HTTPException(
                 422,
-                "Choose Net Volume with the full NIFTY 500 long-only paper scope.",
+                "Choose four-hour Net Volume with the full NIFTY 50 long-only paper scope.",
             ) from None
         except Exception:
             raise HTTPException(

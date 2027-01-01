@@ -30,3 +30,49 @@ def test_only_complete_opening_blocks_can_signal_next_candle():
     }
     assert not next_candle_plan(signal, 104, next_bar)
     assert not next_candle_plan(signal, 101, next_bar + pd.Timedelta(days=1))
+
+
+def test_paper_poll_submits_once_with_fresh_pivot_bracket(monkeypatch):
+    from threading import RLock
+    from types import SimpleNamespace as NS
+
+    from api import workbench_router
+    from scanner.four_hour_volume import STRATEGY_ID
+    from services import four_hour_paper
+
+    now = pd.Timestamp("2026-12-30 13:16", tz="Asia/Kolkata").to_pydatetime()
+    members = [{"symbol": f"TEST{i}"} for i in range(50)]
+    monkeypatch.setattr(
+        workbench_router, "_stock_list_catalog", lambda: NS(load=lambda _: {"members": members})
+    )
+    rows = [{"symbol": "TEST0", "status": "match", "metric": 2,
+             "signal": {"signal_at": now.replace(hour=9, minute=15).isoformat(),
+                        "pivots": [100, 107], "entry_pivot": 100}}]
+    monkeypatch.setattr(four_hour_paper, "run_volume_scan", lambda *a, **kw: {"rows": rows})
+    saved = {}
+
+    def claim(key, kind, payload):
+        assert key not in saved
+        saved[key] = payload
+        return True
+
+    def process(payload, **kwargs):
+        candidate, = payload["execution_top_picks"]
+        assert kwargs["admission_guard"](candidate)
+        assert candidate["signal"]["target2"] == 107
+        assert candidate["signal"]["stoploss"] == 99.95
+        return {"opened": [candidate]}
+
+    automation = NS(
+        _control=RLock(), _now=lambda: now, _enabled=True, _stopping=False,
+        _strategy_ids=[STRATEGY_ID], _generation=1, _blockers=lambda: [],
+        repository=NS(load_state=saved.get, claim_state=claim,
+                      save_state=lambda key, _, payload: saved.update({key: payload})),
+        scanner=None,
+        quotes=NS(max_age_seconds=20, prices_with_failures=lambda *a, **kw: (
+            {"NSE:TEST0": {"last_price": 101, "timestamp": now.isoformat()}}, {}
+        )),
+        bridge=NS(paper_auto_entry=NS(process_scan=process)),
+    )
+    assert four_hour_paper.run(automation, 1, now)["opened"] == 1
+    assert four_hour_paper.run(automation, 1, now)["status"] == "four_hour_session_processed"

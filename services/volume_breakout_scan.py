@@ -9,7 +9,7 @@ from scanner.four_hour_volume import breakout, opening_blocks
 from services.streak_scans import IST, _bars, _expected_bar
 
 
-def run_volume_scan(definition, symbols, technical, *, now=None):
+def run_volume_scan(definition, symbols, technical, *, now=None, include_signal=False):
     now = now or datetime.now(IST)
     expected = _expected_bar(now, "240m")
     history, _ = technical.market_data.batch_candles_with_errors(
@@ -46,6 +46,7 @@ def run_volume_scan(definition, symbols, technical, *, now=None):
                 else "no_match",
                 close=float(blocks.close.iloc[-1]),
                 metric=multiple,
+                **({"signal": signal} if include_signal else {}),
             )
         except (ValueError, KeyError, TypeError) as error:
             row["reason"] = (

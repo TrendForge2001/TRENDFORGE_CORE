@@ -104,6 +104,7 @@ def _request(raw, now):
         or value["action"]
         not in {
             "start_net_volume_paper",
+            "start_four_hour_paper",
             "start_all_strategies_paper",
             "start_positional_paper",
             "validate_then_start",
@@ -115,7 +116,11 @@ def _request(raw, now):
             "validate_then_start_research_all",
             "validate_then_start_research_saved",
         }
-        or value["registry_version"] != REGISTRY_VERSION
+        or value["registry_version"] != (
+            "four-hour-volume-v1"
+            if value["action"] == "start_four_hour_paper"
+            else REGISTRY_VERSION
+        )
         or value["confirm_render_executor"] is not True
     ):
         raise ValueError("Invalid command")
@@ -182,7 +187,7 @@ async def run_paper_operator_request(
         generation = auto["control_generation"]
         capital = auto.get("account_policy", {}).get("capital", 100_000.0)
         if (
-            scope["universe"] not in {"NIFTY 100", "NIFTY 200", "NIFTY 500"}
+            scope["universe"] not in {"NIFTY 50", "NIFTY 100", "NIFTY 200", "NIFTY 500"}
             or type(capital) not in (float, int)
             or not math.isfinite(capital)
             or not 1_000 <= capital <= 1_000_000_000
@@ -229,10 +234,15 @@ async def run_paper_operator_request(
             generation = automation.status().get("control_generation")
         if command["action"] in {
             "start_net_volume_paper",
+            "start_four_hour_paper",
             "start_all_strategies_paper",
             "start_positional_paper",
         }:
-            from scanner.netvol_ema_rsi_pivot import STRATEGY_ID
+            from scanner.four_hour_volume import STRATEGY_ID
+
+            if command["action"] != "start_four_hour_paper":
+                record("retired_paper_start_scope")
+                return
 
             required = {
                 "authenticated_reads",
@@ -250,53 +260,15 @@ async def run_paper_operator_request(
             if missing:
                 record("net_volume_start_blocked", failed_checks=missing)
                 return
-            from scanner import positional_paper
-            from scanner.paper_scope import ALL_IDS, all_enabled
-
-            selected_positional = command["action"] == "start_positional_paper"
-            if selected_positional and not positional_paper.enabled():
-                record("selected_positional_scope_not_enabled")
-                return
-            selected_ids = sorted(positional_paper.IDS) if selected_positional else None
-
-            start_all = command["action"] == "start_all_strategies_paper"
-            if start_all and not all_enabled():
-                record("all_strategy_scope_not_enabled")
-                return
             automation.configure(
                 True,
-                universe="NIFTY 500",
-                symbols=None,
-                strategy_ids=selected_ids
-                or (sorted(ALL_IDS) if start_all else [STRATEGY_ID]),
+                universe="NIFTY 50",
+                strategy_ids=[STRATEGY_ID],
                 admission_mode="net_volume",
                 confirm_render_executor=True,
                 expected_control_generation=generation,
             )
-            record(
-                "positional_strategies_started"
-                if selected_positional
-                else "all_strategies_started"
-                if start_all
-                else "net_volume_started",
-                automation_enabled=True,
-                target_strategy_count=len(selected_ids)
-                if selected_ids
-                else len(ALL_IDS)
-                if start_all
-                else 1,
-                execution_profiles=positional_paper.PROFILES
-                if selected_positional
-                else None,
-                risk_controls=(
-                    positional_risk.controls()
-                    if positional_paper.risk_enabled()
-                    else None
-                ),
-                frozen_research_strategy_ids=sorted(positional_paper.FROZEN)
-                if selected_positional
-                else [],
-            )
+            record("four_hour_paper_started", automation_enabled=True, target_strategy_count=1)
             return
         request = {
             "universes": [scope["universe"]],
