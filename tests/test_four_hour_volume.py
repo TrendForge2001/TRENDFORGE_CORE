@@ -109,3 +109,21 @@ def test_volume_thresholds_share_background_job(monkeypatch):
     assert job.status(two)["result"]["rows"][0]["status"] == "match"
     assert job.status(three)["result"]["rows"][0]["status"] == "no_match"
     assert calls == [1]
+
+
+def test_total_market_job_keeps_every_chunk(monkeypatch):
+    from services import volume_breakout_scan as scan
+
+    symbols = [f"STOCK{i}" for i in range(750)]
+    chunks = []
+
+    def run(definition, batch, technical, *, now):
+        chunks.append(len(batch))
+        return {"rows": [{"symbol": symbol, "status": "no_match"} for symbol in batch]}
+
+    monkeypatch.setattr(scan, "run_volume_scan", run)
+    job = scan.VolumeScanJob(lambda: None, lambda: symbols)
+    job._run(None)
+    result = job.status({"id": "test", "volumeMultiple": 2})
+    assert chunks == [10] * 75
+    assert [row["symbol"] for row in result["result"]["rows"]] == symbols

@@ -69,7 +69,11 @@ const reversalIds = new Set([
 
 export default function StreakScanners({ reversalOnly = false, volumeOnly = false }: { reversalOnly?: boolean; volumeOnly?: boolean }) {
   const available = scanners.filter(scanner => volumeOnly ? "volumeMultiple" in scanner : reversalOnly ? reversalIds.has(scanner.id) : !("volumeMultiple" in scanner));
-  const { read } = useWorkspace();
+  const { read, universe } = useWorkspace();
+  const [volumeUniverse, setVolumeUniverse] = useState(
+    universe === "NIFTY TOTAL MARKET" ? "NIFTY TOTAL MARKET" : "NIFTY 50",
+  );
+  const [progress, setProgress] = useState("");
   const active = useRef<string | null>(null);
   const [running, setRunning] = useState<string | null>(null);
   const [runs, setRuns] = useState<Record<string, ScannerRun>>({});
@@ -80,13 +84,15 @@ export default function StreakScanners({ reversalOnly = false, volumeOnly = fals
     setRunning(scanner.id);
     setRuns(previous => ({ ...previous, [scanner.id]: {} }));
     try {
-      const path = `workbench/streak-scan/${scanner.id}`;
+      const path = `workbench/streak-scan/${scanner.id}` +
+        (volumeOnly ? `?universe=${encodeURIComponent(volumeUniverse)}` : "");
       const request = { method: "POST", body: "{}" };
       let result: ScanResult;
       if ("volumeMultiple" in scanner) {
-        type VolumeJob = { status: string; result?: ScanResult; detail?: string };
+        type VolumeJob = { status: string; result?: ScanResult; detail?: string; evaluated?: number; total?: number };
         let job = await read<VolumeJob>(path, request);
         while (job.status === "running") {
+          setProgress(job.total ? `${job.evaluated ?? 0} / ${job.total} stocks evaluated` : "Waiting for the Research worker…");
           await new Promise(resolve => setTimeout(resolve, 4000));
           job = await read<VolumeJob>(path);
         }
@@ -104,6 +110,7 @@ export default function StreakScanners({ reversalOnly = false, volumeOnly = fals
     } finally {
       active.current = null;
       setRunning(null);
+      setProgress("");
     }
   }
 
@@ -112,10 +119,14 @@ export default function StreakScanners({ reversalOnly = false, volumeOnly = fals
       <header className="page-heading">
         <div>
           <h1>{volumeOnly ? "Net Volume Scanners" : reversalOnly ? "Candlestick Patterns" : "Streak Scanners"}</h1>
-          <p>{volumeOnly ? "Scan Nifty 50 for bullish four-hour volume breakouts." : reversalOnly ? "Scan Nifty 50 for reversal patterns on completed Kite candles." : `${available.length} Nifty 50 scanners using completed Kite candles.`}</p>
+          <p>{volumeOnly ? "Scan completed candles for bullish four-hour volume breakouts." : reversalOnly ? "Scan Nifty 50 for reversal patterns on completed Kite candles." : `${available.length} Nifty 50 scanners using completed Kite candles.`}</p>
         </div>
         {!volumeOnly && <a className="button" href="/app/workbench/strategy-basket/">Open Net Volume Scanners</a>}
       </header>
+      {volumeOnly && <label>Scan universe <select value={volumeUniverse} disabled={running !== null}
+        onChange={event => { setVolumeUniverse(event.target.value); setRuns({}); }}>
+        <option>NIFTY 50</option><option>NIFTY TOTAL MARKET</option>
+      </select></label>}
       <div className="strategy-grid streak-grid">
         {available.map(scanner => {
           const runState = runs[scanner.id];
@@ -128,13 +139,13 @@ export default function StreakScanners({ reversalOnly = false, volumeOnly = fals
               <p className="muted">{scanner.category}</p>
               <div><button className="button primary" type="button" aria-label={`Run ${scanner.name}`}
                 onClick={() => void run(scanner)} disabled={running !== null}>
-                {running === scanner.id ? "Scanning Nifty 50…" : "Run scanner"}
+                {running === scanner.id ? "Scanning…" : "Run scanner"}
               </button></div>
               <details>
                 <summary>Scanner rules</summary>
                 <Facts label="Scanner rules" rows={[
                   ["Tier", scanner.tier],
-                  ["Universe", scanner.universe],
+                  ["Universe", volumeOnly ? volumeUniverse : scanner.universe],
                   ["Minimum candles", [17, 32].includes(scanner.number) ? 254 : scanner.minBars],
                   ["Workbook status", scanner.status],
                   ["Indicators", scanner.indicators],
@@ -143,7 +154,7 @@ export default function StreakScanners({ reversalOnly = false, volumeOnly = fals
                   ...(note ? [["TrendForge review", note] as [string, string]] : []),
                 ]} />
               </details>
-              {running === scanner.id && <p role="status">Fetching completed candles from Kite…</p>}
+              {running === scanner.id && <p role="status">{progress || "Fetching completed candles from Kite…"}</p>}
               {runState?.error && <p role="alert" className="negative">{runState.error}</p>}
               {runState?.result && <ScanResults result={runState.result} daily={scanner.timeframe === "Day"} />}
             </article>
