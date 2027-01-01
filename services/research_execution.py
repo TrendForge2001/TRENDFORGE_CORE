@@ -8,6 +8,12 @@ from services.research_report import build_report
 
 def execute_research(technical, batch_id, kind, request, progress):
     settings = request["settings"]
+    from scanner.four_hour_volume import VOLUME_STRATEGIES
+
+    if kind == "backtest" and settings["strategy_id"] in VOLUME_STRATEGIES:
+        from services.four_hour_volume_backtest import run
+
+        return run(technical, batch_id, request, progress)
     if kind == "backtest":
         result = PortfolioBacktestService(technical).run(
             symbols=request["symbols"],

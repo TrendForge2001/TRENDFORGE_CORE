@@ -113,7 +113,7 @@ function Launcher({
       : (item.backtest_horizons ?? item.horizons).length,
   );
   const first =
-    selected ??
+    options.find((item) => item.strategy_id === selected?.strategy_id) ??
     options.find((item) => item.strategy_id === preferredStrategy) ??
     options[0];
   const [strategyId, setStrategyId] = useState(first?.strategy_id ?? "");

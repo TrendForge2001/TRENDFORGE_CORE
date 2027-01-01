@@ -102,9 +102,10 @@ class ResearchBatchManager:
 
     @research_admission
     def submit(self, kind, request, *, matched_source_id=None):
-        settings = horizon_strategy(
-            request["horizon"], request["strategy_id"], request.get("period")
-        )
+        from scanner.strategy_horizons import volume_backtest_settings
+
+        resolve = volume_backtest_settings if kind == "backtest" else horizon_strategy
+        settings = resolve(request["horizon"], request["strategy_id"], request.get("period"))
         if kind not in {"scan", "backtest"}:
             raise ValueError("Unknown research batch type")
         if (
@@ -139,7 +140,7 @@ class ResearchBatchManager:
                 "choose a long entry strategy"
             )
         strategies = [
-            horizon_strategy(request["horizon"], strategy, request.get("period"))
+            resolve(request["horizon"], strategy, request.get("period"))
             for strategy in ids
         ]
         if (
@@ -155,6 +156,7 @@ class ResearchBatchManager:
         shared_weekly = kind == "backtest" and request["strategy_id"] == WEEKLY_ID
         weekly_research = request["strategy_id"] == WEEKLY_ID
         from scanner.expansion_setups import SETUPS as RESEARCH_SETUPS
+        from scanner.four_hour_volume import VOLUME_STRATEGIES
         from scanner.netvol_ema_rsi_pivot import STRATEGY_IDS as NETVOL_IDS
 
         shared_native_research = kind == "backtest" and all(
@@ -165,8 +167,7 @@ class ResearchBatchManager:
             and len(ids) == 1
             and request["stock_list"] == "NIFTY 50"
             and len(symbols) <= 55
-            and settings["interval"] == "1d"
-            and active(ids[0])
+            and ids[0] in VOLUME_STRATEGIES
             and on_render()
         )
         from scanner.positional_core import research_key
