@@ -115,12 +115,23 @@ class VolumeScanJob:
         try:
             with SCAN_LOCK:
                 symbols = self._members_getter()
-                result = run_volume_scan(
-                    {"id": "volume", "volumeMultiple": 2},
-                    symbols,
-                    self._technical_getter(),
-                    now=now,
-                )
+                technical = self._technical_getter()
+                rows = []
+                for offset in range(0, len(symbols), 10):
+                    result = run_volume_scan(
+                        {"id": "volume", "volumeMultiple": 2},
+                        symbols[offset : offset + 10],
+                        technical,
+                        now=now,
+                    )
+                    rows.extend(result["rows"])
+                    with self._lock:
+                        self._state = {
+                            "status": "running",
+                            "evaluated": len(rows),
+                            "total": len(symbols),
+                        }
+                result = {**result, "rows": rows}
             if all(row["status"] == "unavailable" for row in result["rows"]):
                 state = {
                     "status": "failed",

@@ -211,26 +211,39 @@ def workbench_router(technical_getter, *, quote_getter=None, paper_auto_getter=N
 
     from services.volume_breakout_scan import VolumeScanJob
 
-    def streak_symbols():
-        members = _stock_list_catalog().load("NIFTY 50")
+    def streak_symbols(universe="NIFTY 50"):
+        members = _stock_list_catalog().load(universe)
         symbols = list(dict.fromkeys(row["symbol"] for row in members["members"]))
-        if len(symbols) != 50:
-            raise HTTPException(503, "A complete Nifty 50 membership list is unavailable")
+        if len(symbols) != (50 if universe == "NIFTY 50" else 750) or len(
+            symbols
+        ) != len(members["members"]):
+            raise ValueError(f"Complete {universe} membership is unavailable")
         return symbols
 
-    volume_job = VolumeScanJob(technical_getter, streak_symbols)
+    volume_jobs = {
+        universe: VolumeScanJob(
+            technical_getter, lambda universe=universe: streak_symbols(universe)
+        )
+        for universe in ("NIFTY 50", "NIFTY TOTAL MARKET")
+    }
 
     @router.get("/streak-scan/{scanner_id}")
-    def streak_scan_status(scanner_id: str):
+    def streak_scan_status(
+        scanner_id: str,
+        universe: Literal["NIFTY 50", "NIFTY TOTAL MARKET"] = "NIFTY 50",
+    ):
         from scanner.streak_rules import catalog as streak_catalog
 
         definition = streak_catalog().get(scanner_id)
         if not definition or "volumeMultiple" not in definition:
             raise HTTPException(404, "Unknown volume scanner")
-        return volume_job.status(definition)
+        return volume_jobs[universe].status(definition)
 
     @router.post("/streak-scan/{scanner_id}")
-    def streak_scan(scanner_id: str):
+    def streak_scan(
+        scanner_id: str,
+        universe: Literal["NIFTY 50", "NIFTY TOTAL MARKET"] = "NIFTY 50",
+    ):
         from scanner.streak_rules import catalog as streak_catalog
         from services.streak_scans import SCAN_LOCK, run_scan
 
@@ -238,7 +251,7 @@ def workbench_router(technical_getter, *, quote_getter=None, paper_auto_getter=N
         if definition is None:
             raise HTTPException(404, "Unknown Streak scanner")
         if "volumeMultiple" in definition:
-            return volume_job.start(definition)
+            return volume_jobs[universe].start(definition)
         if not SCAN_LOCK.acquire(blocking=False):
             raise HTTPException(409, "A Streak scan is already running")
         try:
