@@ -84,7 +84,7 @@ function Trades({ rows, closed, onClose, busy }: { rows: Trade[]; closed: boolea
 
 export default function PaperTools() {
   const { read } = useWorkspace();
-  const [paperStrategy, setPaperStrategy] = useState("tf_netvol_ema_rsi_pivot");
+  const [paperStrategy, setPaperStrategy] = useState("tf_four_hour_volume_breakout");
   const [notice, setNotice] = useState("");
   const [view, setView] = useState<"positions" | "reports" | "readiness">("positions");
   const [period, setPeriod] = useState("all");
@@ -133,7 +133,7 @@ export default function PaperTools() {
         method: "PUT",
         body: JSON.stringify(enabled && automation ? {
           enabled: true, confirm_render_executor: true,
-          universe: "NIFTY 500", admission_mode: "net_volume",
+          universe: "NIFTY 50", admission_mode: "net_volume",
           symbols: null, strategy_ids: paperStrategy === "all" ? eligible.map(strategy => strategy.strategy_id) : [paperStrategy],
           assume_short_borrow: false,
         } : { enabled: false }),
@@ -186,7 +186,7 @@ export default function PaperTools() {
     <>
       <header className="page-heading"><div><h1>Paper Trading</h1><p>Positions, closed fills and strategy automation.</p></div></header>
       <section className="panel streak-catalog" aria-label={eligible.length > 2 ? "Paper strategy scope" : "Net Volume paper strategy"}>
-        <h2>{eligible.length > 2 ? "All strategies" : "Net Volume"} · NIFTY 500</h2>
+        <h2>{eligible.length > 2 ? "All strategies" : "Net Volume"} · NIFTY 50</h2>
         <label htmlFor="paper-strategy">Paper strategy</label>
         <select id="paper-strategy" value={paperStrategy} disabled={busy || automation?.enabled} onChange={event => setPaperStrategy(event.target.value)}>{eligible.length > 2 && <option value="all">All strategies</option>}{eligible.map(strategy => <option key={strategy.strategy_id} value={strategy.strategy_id}>{strategy.name}</option>)}</select><p className="muted">Stop entries before switching the active strategy. All enabled strategies share one account and its position and capital limits.</p>
         {automation?.risk_controls ? <>
@@ -195,7 +195,7 @@ export default function PaperTools() {
         </> : automation ? <p>NET VOLUME uses a ₹50,000 budget including entry fees and whole shares. Other selected positional profiles use risk-based sizing. EMA50/100 and EMA100/200 use NIFTY 50 daily signals; VWMA uses NIFTY 500 daily signals; selected weekly NET VOLUME enters only on the next trading session. All positions share the same account. Fresh quotes, targets, stops and account limits are checked before each fill.</p> : <p>Loading the active paper risk policy…</p>}
         <p className="muted">EMA profiles use NIFTY 50 daily signals; VWMA uses NIFTY 500 daily signals. Weekly NET VOLUME uses NIFTY 500 and enters only on the next trading session. The account’s position limit still applies.</p>
         {automation && !automation.enabled && <label><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} /> Confirm the PC executor is stopped and use the Render paper book</label>}
-        <div className="paper-tabs"><button className="button primary" disabled={busy || !startAllowed} onClick={() => void control(true)}>Start paper trading</button><button className="button" disabled={busy || !automation?.enabled} onClick={() => void control(false)}>Stop new entries</button><button className="button" disabled={busy} onClick={() => void safetyControl("workbench/ema-pivot-basket/jobs", {request_id: crypto.randomUUID(), send_to_paper: true, strategy_id: paperStrategy})}>Scan NIFTY 500 and queue paper</button></div>
+        <div className="paper-tabs"><button className="button primary" disabled={busy || !startAllowed} onClick={() => void control(true)}>Start paper trading</button><button className="button" disabled={busy || !automation?.enabled} onClick={() => void control(false)}>Stop new entries</button></div>
         <p className="muted">Automatic daily scans continue in the background while enabled. Stop blocks new entries; existing positions remain monitored.</p>
       </section>
       <nav className="paper-tabs" aria-label="Paper trading views">

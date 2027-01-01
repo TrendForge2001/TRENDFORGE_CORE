@@ -103,10 +103,12 @@ class StrategyPaperMonitorService:
         return positions if isinstance(positions, dict) else {}
 
     def strategy_positions(self) -> list[dict[str, Any]]:
+        from scanner.four_hour_volume import STRATEGY_ID as FOUR_HOUR_ID
+
         rows: list[dict[str, Any]] = []
         for symbol, position in self._positions(self.paper_service).items():
             strategy_id = self._clean(getattr(position, "strategy_id", None)).lower()
-            if not strategy_id:
+            if not strategy_id or strategy_id == FOUR_HOUR_ID:
                 continue
             rows.append(
                 {

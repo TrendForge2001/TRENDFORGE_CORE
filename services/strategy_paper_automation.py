@@ -24,6 +24,7 @@ from scanner import positional_paper, positional_risk
 from scanner.approved_strategies import active as approved_active
 from scanner.ema_pivot_setups import EMA_PIVOT_SETUPS
 from scanner.multi_strategy_engine import CONFIRMATION_ONLY, requires_review
+from scanner.four_hour_volume import STRATEGY_ID as FOUR_HOUR_ID
 from scanner.netvol_ema_rsi_pivot import STRATEGY_ID as NETVOL_ID
 from scanner.netvol_ema_rsi_pivot import STRATEGY_IDS as NETVOL_IDS
 from scanner.strategy_registry import REGISTRY_VERSION, get_strategy, list_strategies
@@ -122,7 +123,7 @@ class StrategyPaperAutomation:
             if type(config.get("assume_short_borrow", False)) is not bool:
                 raise ValueError("Invalid saved paper short assumption")
             self._assume_short_borrow = config.get("assume_short_borrow", False)
-            if restored_universe not in {"NIFTY 100", "NIFTY 200", "NIFTY 500"}:
+            if restored_universe not in {"NIFTY 50", "NIFTY 100", "NIFTY 200", "NIFTY 500"}:
                 raise ValueError("Invalid persisted paper universe")
             if restored_symbols is not None and (
                 not isinstance(restored_symbols, list)
@@ -146,8 +147,8 @@ class StrategyPaperAutomation:
                 (not restored_ids or not set(restored_ids).issubset(allowed))
                 or self._admission_mode != "net_volume"
             ):
-                restored_ids = [NETVOL_ID]
-                restored_universe, restored_symbols = "NIFTY 500", None
+                restored_ids = [FOUR_HOUR_ID]
+                restored_universe, restored_symbols = "NIFTY 50", None
                 self._admission_mode, self._research_policy = "net_volume", None
             self._universe, self._symbols, self._strategy_ids = (
                 restored_universe,
@@ -175,12 +176,7 @@ class StrategyPaperAutomation:
 
     @staticmethod
     def _executable_strategy_ids() -> set[str]:
-        return {
-            row["strategy_id"]
-            for row in list_strategies()
-            if row["strategy_id"] in NETVOL_IDS
-            and row["paper_eligible"] and not requires_review(row["strategy_id"])
-        }
+        return {FOUR_HOUR_ID}
 
     def _now(self) -> datetime:
         value = self.clock()
@@ -195,7 +191,7 @@ class StrategyPaperAutomation:
         self,
         enabled: bool,
         *,
-        universe: str = "NIFTY 500",
+        universe: str = "NIFTY 50",
         symbols: list[str] | None = None,
         strategy_ids: list[str] | None = None,
         assume_short_borrow: bool = False,
@@ -226,43 +222,14 @@ class StrategyPaperAutomation:
             ):
                 raise ValueError("A newer paper control command superseded this start")
         if enabled:
-            if not self._executable_strategy_ids():
-                raise ValueError("No Net Volume strategy is eligible for paper entry")
-            if strategy_ids is not None and not set(strategy_ids).issubset(NETVOL_IDS):
-                raise ValueError("Only Net Volume strategies can open new paper positions")
-            if self._net_volume_only:
-                from scanner.paper_scope import eligible_ids
-
-                if strategy_ids is not None and (
-                    not strategy_ids
-                    or not set(strategy_ids).issubset(eligible_ids())
-                    or (
-                        len(strategy_ids) > 1
-                        and set(strategy_ids)
-                        != self._executable_strategy_ids()
-                    )
-                ):
-                    raise ValueError(
-                        "Choose one enabled strategy or the complete selected basket"
-                    )
-                if (
-                    universe != "NIFTY 500"
-                    or symbols is not None
-                    or assume_short_borrow
-                ):
-                    raise ValueError(
-                        "Net Volume paper execution requires "
-                        "the full NIFTY 500 long-only scope"
-                    )
-                strategy_ids, admission_mode = (
-                    strategy_ids
-                    or (
-                        sorted(eligible_ids())
-                        if positional_paper.enabled()
-                        else [NETVOL_ID]
-                    ),
-                    "net_volume",
-                )
+            if (
+                strategy_ids not in (None, [FOUR_HOUR_ID])
+                or universe != "NIFTY 50"
+                or symbols is not None
+                or assume_short_borrow
+            ):
+                raise ValueError("Four-hour Net Volume requires the full NIFTY 50 universe")
+            strategy_ids, admission_mode = [FOUR_HOUR_ID], "net_volume"
             if self._allowed_strategy_ids == ():
                 raise ValueError("Configured paper strategy scope is invalid")
             if self._allowed_strategy_ids is not None:
@@ -272,7 +239,7 @@ class StrategyPaperAutomation:
                     raise ValueError(
                         "Requested paper strategies are outside the configured scope"
                     )
-            if universe not in {"NIFTY 100", "NIFTY 200", "NIFTY 500"}:
+            if universe not in {"NIFTY 50", "NIFTY 100", "NIFTY 200", "NIFTY 500"}:
                 raise ValueError("Unsupported paper validation universe")
             if symbols is not None:
                 symbols = list(
@@ -602,7 +569,12 @@ class StrategyPaperAutomation:
             "pending_triggers": list(self.staged.pending.values()),
             "assume_short_borrow": self._assume_short_borrow,
             "validation": self._validation_summary,
-            "strategies": [
+            "strategies": [{
+                "strategy_id": FOUR_HOUR_ID, "name": "Four-hour Net Volume Breakout",
+                "modes": ["swing"], "direction": "LONG", "paper_eligible": True,
+                "entry_policy": "four_hour_next_candle",
+            }],
+            "retired_strategies": [
                 {
                     "strategy_id": row["strategy_id"],
                     "name": row["name"],
@@ -682,13 +654,12 @@ class StrategyPaperAutomation:
                 self._phase = "waiting_for_market"
                 return {"status": self._phase}
             if self._admission_mode == "net_volume":
-                self._queue_net_volume()
-                self._phase = (
-                    "monitoring_all_strategies"
-                    if target_ids and len(target_ids) > 1
-                    else "monitoring_net_volume"
-                )
-                return {"status": self._phase}
+                from services.four_hour_paper import run
+
+                result = run(self, generation, now)
+                self._phase = result["status"]
+                self._last_cycle = result
+                return result
             validation = self.validation_getter()
             if self._admission_mode == "research" and not research.current(
                 self._research_policy, self.bridge.paper_auto_entry, validation
